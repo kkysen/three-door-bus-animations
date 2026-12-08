@@ -268,12 +268,11 @@ export function simulate(key: BusKey, end: number): Run {
   for (let x = 2.2; x < L - 0.8; x += 0.55) standing.push({ x, y: aisle });
   const seated = Math.ceil(offTotal * 0.6);
   const starts = [...seats.slice(0, seated), ...shuffle(standing, rand).slice(0, offTotal)].slice(0, offTotal);
-  // Each lane takes the riders nearest it, in order of the door's share.
-  const pool = starts.map((p) => ({ ...p }));
-  for (const lane of [...lanes].sort((a, b) => b.load.off - a.load.off)) {
-    pool.sort((a, b) => Math.abs(a.x - lane.laneX) - Math.abs(b.x - lane.laneX));
-    lane.off = pool.splice(0, lane.load.off);
-  }
+  // From the front of the bus back, each lane takes as many of the riders as it lets off, in order:
+  // the way riders use the door nearest them while each door still lets off its share,
+  // and no rider walks past another door, and the riders queued for it, to reach one farther away.
+  const pool = starts.map((p) => ({ ...p })).sort((a, b) => a.x - b.x);
+  for (const lane of [...lanes].sort((a, b) => a.laneX - b.laneX)) lane.off = pool.splice(0, lane.load.off);
   const freeSeats = seats.slice(seated);
   const freeStanding: Point[] = [];
   for (let x = 2.4; x < L - 1.0; x += 0.5) freeStanding.push({ x, y: aisle });
