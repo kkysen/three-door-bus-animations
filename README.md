@@ -4,3 +4,32 @@ Animations of how a third door speeds up a bus stop:
 the same stop, 20 riders off and 20 on,
 at a two-door New Flyer Xcelsior 40 ft and a three-door Solaris Urbino 12,
 timed by the TCQSM's rates for all-door boarding with fares paid off the bus.
+
+One simulation, `src/sim.ts`, and one drawing of it, `src/scene.ts`,
+make all of these, so they cannot drift apart:
+
+- `index.html`: the interactive page, with a time slider;
+  `bun run build` writes it, its script inlined, to `dist/index.html`.
+- `bus-stop.svg` and `door-channels.svg`: self-contained animated SVGs,
+  for an `img`, GitHub's Markdown, and Squarespace;
+  `bun run svg [outdir]` writes them, to `dist/` by default.
+  What draws when animation is ignored, as `typst` does, is the still frame for a PDF.
+- `bus-stop.mp4`: the bus stop as a 1080 by 1350 video for social media;
+  `bun run mp4 [bus-stop.svg] [out.mp4]` renders it with Playwright and `ffmpeg`.
+
+A push to `main` builds all of them and deploys them to GitHub Pages.
+None of them is committed.
+
+## Working on it
+
+```sh
+bun install
+bun run typecheck
+bun run build && bun run shots dist/index.html .scratch/shots 1 4 8
+```
+
+`bun run shots` screenshots the built page on a desktop and a phone,
+the given numbers of seconds after it loads.
+The SVGs and the video set their text in Yaldevi,
+which `scripts/font.ts` downloads, pinned and checked by its hash,
+into `~/.cache/three-door-bus-animations`.
