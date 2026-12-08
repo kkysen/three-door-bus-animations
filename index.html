@@ -51,6 +51,13 @@
   .clock { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--navy); }
   .clock.done { color: var(--blue); }
   .plan { overflow-x: auto; }
+  /* On a phone, the bus plans run to the edges of the screen, so they draw as large as they can. */
+  @media (max-width: 600px) {
+    .bus .plan {
+      margin-left: calc(-1 * max(16px, env(safe-area-inset-left, 0px)));
+      margin-right: calc(-1 * max(16px, env(safe-area-inset-right, 0px)));
+    }
+  }
   svg { display: block; width: 100%; height: auto; }
   @media (max-width: 600px) {
     h1 { font-size: 1.4rem; }

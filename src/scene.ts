@@ -72,10 +72,13 @@ export function person(parent: El, off: boolean, id: string): El {
   return p;
 }
 
-const OX = 0.8; // bus offset in the drawing, m
-const OY = 0.6;
-const VIEW_W = 14;
-const VIEW_H = 6.6;
+// The bus's offset in the drawing, m: just clear of the wheels above, and 0.35 m behind the rear,
+// with as much again in front of the longer bus.
+const OX = 0.35;
+const OY = 0.25;
+const VIEW_W = 13.15;
+// Below the bus, the sidewalk is as deep as the longest queue: four rows from a meter past the bus.
+const VIEW_H = 5.7;
 
 export interface BusScene {
   svg: El;

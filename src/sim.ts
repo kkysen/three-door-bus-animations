@@ -314,7 +314,7 @@ export function simulate(key: BusKey, end: number): Run {
     }
   }
   for (const p of riders) {
-    p.away = { dx: p.kind === "off" ? 0.5 + rand() * 0.6 : 0, dy: 2.2 + rand() * 0.9 };
+    p.away = { dx: p.kind === "off" ? 0.5 + rand() * 0.6 : 0, dy: 1.7 + rand() * 0.6 };
     // Off the bus, a rider steps aside along the curb, clear of the riders waiting to board.
     p.side = p.kind === "off" && p.home.x < p.lane.laneX ? -1 : 1;
   }
