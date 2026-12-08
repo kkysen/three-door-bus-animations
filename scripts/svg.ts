@@ -139,6 +139,8 @@ function place(svg: El, x: number, y: number, clipId: string): El {
 function root(width: number, height: number, label: string): El {
   const svg = el("svg", {
     xmlns: "http://www.w3.org/2000/svg",
+    // Text drawn small, as on a phone or in a video, keeps its true spacing, rather than snapped to pixels.
+    "text-rendering": "geometricPrecision",
     viewBox: `0 0 ${num(width)} ${num(height)}`,
     width: num(width),
     height: num(height),
