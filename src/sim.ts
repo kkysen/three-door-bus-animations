@@ -281,13 +281,15 @@ export function simulate(key: BusKey, end: number): Run {
   // The sidewalk queue for a channel: three abreast at a single-channel door,
   // and two at each channel of a double one, its first column nearest the door's middle,
   // so the two channels' queues stand four abreast, shoulder to shoulder, rather than through each other.
-  const queueSpot = (lane: Lane, k: number): Point => {
+  // The `k`th rider in line keeps to its column, `row` rows back.
+  const columns = (lane: Lane): number => (lane.door.channels === 1 ? 3 : 2);
+  const queueSpot = (lane: Lane, k: number, row: number): Point => {
     const d = lane.door;
-    if (d.channels === 1) {
-      return { x: lane.laneX + ((k % 3) - 1) * 0.46, y: W + 1.0 + Math.floor(k / 3) * 0.5 };
-    }
+    const col = k % columns(lane);
+    const y = W + 1.0 + row * 0.5;
+    if (d.channels === 1) return { x: lane.laneX + (col - 1) * 0.46, y };
     const side = Math.sign(lane.laneX - d.x);
-    return { x: d.x + side * (0.23 + (k % 2) * 0.46), y: W + 1.0 + Math.floor(k / 2) * 0.5 };
+    return { x: d.x + side * (0.23 + col * 0.46), y };
   };
 
   const riders: Rider[] = [];
@@ -331,7 +333,7 @@ export function simulate(key: BusKey, end: number): Run {
       dests.unshift(dest);
     }
     dests.forEach((dest, k) => {
-      add("on", lane, k, queueSpot(lane, k), dest, t);
+      add("on", lane, k, queueSpot(lane, k, Math.floor(k / columns(lane))), dest, t);
       t += BOARD;
     });
   }
@@ -363,8 +365,13 @@ export function simulate(key: BusKey, end: number): Run {
         { x: spot, y: aisle },
       ];
     }
-    const ahead = riders.filter((q) => q.lane === lane && q.kind === "on" && q.phase === "wait" && q.k < p.k).length;
-    return [queueSpot(lane, ahead)];
+    // Riders waiting to get on step straight forward as the line moves up, each in its own column,
+    // rather than all shuffle across to fill the place of the one gone.
+    const cols = columns(lane);
+    const ahead = riders.filter(
+      (q) => q.lane === lane && q.kind === "on" && q.phase === "wait" && q.k < p.k && q.k % cols === p.k % cols,
+    ).length;
+    return [queueSpot(lane, p.k, ahead)];
   };
 
   // Walk along the path at up to `top`, but wait rather than walk into someone close ahead.
