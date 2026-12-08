@@ -41,8 +41,11 @@
     padding: 6px 16px; border-radius: 4px; cursor: pointer;
   }
   button.secondary { background: var(--bg); color: var(--blue); }
-  /* As wide for "Pause" as for "Play", so the buttons after it stay put. */
-  #pause { min-width: 5.5em; }
+  /* A button showing a symbol rather than words: as tall as one with words, the symbol drawn in the button's color. */
+  button.icon { display: inline-flex; align-items: center; justify-content: center; padding-inline: 12px; }
+  button.icon svg { width: 1.25em; height: 1.25em; margin-block: calc((1lh - 1.25em) / 2); fill: currentColor; }
+  /* Play shows the play symbol while paused, the pause symbol while playing. */
+  #pause[data-playing="true"] .play, #pause[data-playing="false"] .pause { display: none; }
   /* The time slider: a thumb big enough to drag by touch, on a thin track. */
   .scrub { display: flex; gap: 12px; align-items: center; margin-top: -8px; }
   .scrub output { min-width: 3.5rem; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--navy); }
@@ -106,8 +109,13 @@
   </div>
 
   <div class="controls">
-    <button id="play" type="button">Replay</button>
-    <button id="pause" type="button" class="secondary">Pause</button>
+    <button id="play" type="button" class="icon" aria-label="Replay" title="Replay">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5a7.5 7.5 0 1 1-7.5 7.5h2.5a5 5 0 1 0 5-5v2.75l-4.5-4 4.5-4z"/></svg>
+    </button>
+    <button id="pause" type="button" class="secondary icon" aria-label="Pause" title="Pause" data-playing="true">
+      <svg class="play" viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 3.5l11 6.5-11 6.5z"/></svg>
+      <svg class="pause" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 3.5h4v13h-4zM11.5 3.5h4v13h-4z"/></svg>
+    </button>
     <button id="speed" type="button" class="secondary">Speed: 3×</button>
     <div class="legend"><span><i style="background:var(--alight)"></i>Getting off</span><span><i style="background:var(--board)"></i>Getting on</span></div>
   </div>

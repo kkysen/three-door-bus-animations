@@ -97,7 +97,10 @@ function show(): void {
   scrub.value = String(t);
   scrubOut.textContent = `${t.toFixed(1)} s`;
   scrub.setAttribute("aria-valuetext", `${t.toFixed(1)} seconds`);
-  pauseButton.textContent = running ? "Pause" : "Play";
+  const action = running ? "Pause" : "Play";
+  pauseButton.dataset.playing = String(running);
+  pauseButton.setAttribute("aria-label", action);
+  pauseButton.title = action;
 }
 
 function frame(now: number): void {
