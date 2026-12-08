@@ -1,0 +1,133 @@
+// The interactive page: both buses at the same stop on a shared clock, and the door channels figure.
+
+import { type Attrs, busFrame, busScene, channelFrame, channelScene, type El, serialize } from "./scene.ts";
+import { BUSES, type BusKey, endOf, type Run, simulate } from "./sim.ts";
+
+function need<T extends Element>(root: ParentNode, selector: string, type: { new (): T }): T {
+  const found = root.querySelector(selector);
+  if (!(found instanceof type)) throw new Error(`missing ${selector}`);
+  return found;
+}
+
+function mount(host: Element, svg: El): void {
+  host.innerHTML = serialize(svg);
+}
+
+function byId(id: string): Element {
+  const found = document.getElementById(id);
+  if (found === null) throw new Error(`missing #${id}`);
+  return found;
+}
+
+function apply(target: Element, attrs: Attrs): void {
+  for (const [k, v] of Object.entries(attrs)) target.setAttribute(k, String(v));
+}
+
+interface Shown {
+  run: Run;
+  bus: Element;
+  leaves: Element[];
+  riders: Element[];
+  clock: HTMLElement;
+  fill: HTMLElement;
+  out: HTMLElement;
+}
+
+const KEYS: BusKey[] = ["xd40", "urbino"];
+const END = endOf(KEYS.map((k) => BUSES[k]));
+const shown: Shown[] = KEYS.map((key) => {
+  const run = simulate(key, END);
+  const root = need(document, `#bus-${key}`, HTMLElement);
+  const title = need(root, "h2", HTMLElement).textContent ?? key;
+  const scene = busScene(run, `${title}: riders leaving and boarding at a stop`);
+  mount(need(root, ".plan", HTMLElement), scene.svg);
+  return {
+    run,
+    bus: byId(`${key}-bus`),
+    leaves: scene.leaves.map((l) => byId(String(l.attrs.id))),
+    riders: scene.riders.map((r) => byId(String(r.attrs.id))),
+    clock: need(root, ".clock", HTMLElement),
+    fill: need(document, `#fill-${key}`, HTMLElement),
+    out: need(document, `#out-${key}`, HTMLElement),
+  };
+});
+const longest = Math.max(...shown.map((s) => s.run.dwell));
+
+let speed = 3;
+let t = 0;
+let last: number | null = null;
+let running = false;
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function show(): void {
+  for (const s of shown) {
+    const f = busFrame(s.run, t);
+    apply(s.bus, f.bus);
+    s.leaves.forEach((l, i) => apply(l, f.leaves[i] ?? {}));
+    s.riders.forEach((r, i) => apply(r, f.riders[i] ?? {}));
+    const dwell = s.run.dwell;
+    const upTo = Math.min(t, dwell);
+    s.clock.textContent = t >= dwell ? `Doors close at ${dwell.toFixed(1)} s` : `${upTo.toFixed(1)} s`;
+    s.clock.classList.toggle("done", t >= dwell);
+    s.fill.style.width = `${(upTo / longest) * 100}%`;
+    s.out.textContent = `${upTo.toFixed(1)} s`;
+  }
+}
+
+function frame(now: number): void {
+  if (!running) return;
+  const dt = last === null ? 0 : Math.min(0.1, (now - last) / 1000) * speed;
+  last = now;
+  t = Math.min(END, t + dt);
+  show();
+  if (t < END) requestAnimationFrame(frame);
+  else running = false;
+}
+
+function play(): void {
+  t = 0;
+  last = null;
+  if (reduce) {
+    // The end state, without animating.
+    t = END;
+    show();
+    return;
+  }
+  if (!running) {
+    running = true;
+    requestAnimationFrame(frame);
+  }
+}
+
+need(document, "#play", HTMLButtonElement).addEventListener("click", play);
+need(document, "#speed", HTMLButtonElement).addEventListener("click", (e) => {
+  speed = speed === 3 ? 1 : speed === 1 ? 6 : 3;
+  if (e.currentTarget instanceof HTMLElement) e.currentTarget.textContent = `Speed: ${speed}×`;
+});
+
+// Door channels, riders stepping through each channel, shown at 2× speed.
+function channels(): void {
+  const scene = channelScene();
+  mount(need(document, "#channels .plan", HTMLElement), scene.svg);
+  const riders = scene.riders.map((lane) => lane.map((r) => byId(String(r.attrs.id))));
+  const draw = (tc: number): void => {
+    channelFrame(tc).forEach((lane, li) => {
+      lane.forEach((attrs, j) => {
+        const r = riders[li]?.[j];
+        if (r !== undefined) apply(r, attrs);
+      });
+    });
+  };
+  draw(0.6);
+  if (reduce) return;
+  let start: number | null = null;
+  const tick = (now: number): void => {
+    start ??= now;
+    draw(((now - start) / 1000) * 2);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+channels();
+play();

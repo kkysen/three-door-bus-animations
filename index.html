@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Three-Door Bus Flow</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Yaldevi:wght@400;500;600;700&display=swap">
+<style>
+  /* Layout: one column, two to-scale bus plans stacked so their stop clocks line up. Matches the report's charts: Yaldevi, ETA blues on white. */
+  :root {
+    --bg: #ffffff;
+    --fg: #000516;
+    --muted: #5b6478;
+    --rule: #dfe3ec;
+    --blue: #0032d4;
+    --navy: #000e80;
+    --alight: #e8892b;
+    --board: #0032d4;
+    --alight-head: #a8560f;
+    --board-head: #001466;
+    --body: #f3f5fa;
+    --seat: #c9d1e3;
+    --walk: #e9e7e1;
+    --road: #c8ccd4;
+    --font: "Yaldevi", "Segoe UI", system-ui, sans-serif;
+    color-scheme: light;
+  }
+  body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 16px; }
+  main {
+    max-width: 960px; margin: 0 auto;
+    padding-block: 32px 48px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    display: grid; gap: 24px;
+  }
+  h1 { font-size: 1.75rem; font-weight: 700; color: var(--navy); margin: 0; text-wrap: balance; }
+  .lede { margin: 6px 0 0; color: var(--muted); max-width: 65ch; line-height: 1.5; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  button {
+    font: inherit; font-weight: 600; border: 1px solid var(--blue); background: var(--blue); color: #fff;
+    padding: 6px 16px; border-radius: 4px; cursor: pointer;
+  }
+  button.secondary { background: var(--bg); color: var(--blue); }
+  button:focus-visible { outline: 3px solid var(--alight); outline-offset: 2px; }
+  .legend { display: flex; gap: 16px; color: var(--muted); font-size: 0.9rem; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+  .bus { display: grid; gap: 4px; }
+  .bus header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .bus h2 { font-size: 1.1rem; margin: 0; font-weight: 600; }
+  .bus h2 span { font-weight: 400; color: var(--muted); }
+  .clock { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--navy); }
+  .clock.done { color: var(--blue); }
+  .plan { overflow-x: auto; }
+  svg { display: block; width: 100%; height: auto; }
+  @media (max-width: 600px) {
+    h1 { font-size: 1.4rem; }
+    .bar { grid-template-columns: 4.5rem 1fr 3.5rem; }
+  }
+  .bars { display: grid; gap: 8px; border-top: 1px solid var(--rule); padding-top: 16px; }
+  .bar { display: grid; grid-template-columns: 9rem 1fr 4.5rem; gap: 12px; align-items: center; font-size: 0.95rem; }
+  .bar .track { height: 14px; background: var(--body); border-radius: 2px; overflow: hidden; }
+  .bar .fill { height: 100%; width: 0; background: var(--navy); }
+  .bar:last-child .fill { background: var(--blue); }
+  .bar output { font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; }
+  .notes { font-size: 0.85rem; color: var(--muted); line-height: 1.5; border-top: 1px solid var(--rule); padding-top: 12px; }
+  .notes p { margin: 0 0 6px; max-width: 80ch; }
+  .channels { display: grid; gap: 12px; border-top: 1px solid var(--rule); padding-top: 24px; }
+  #channels svg { max-width: 940px; min-width: 0; }
+  .notes-inline { font-size: 0.85rem; color: var(--muted); margin: 0; max-width: 80ch; }
+  .tbd { background: #fff2cc; color: #6b4b00; padding: 0 3px; border-radius: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>Three doors open: a busy stop</h1>
+    <p class="lede">The same stop, 20 riders off and 20 on, with all-door boarding and fares paid off the bus.
+      Each door channel moves riders at the TCQSM rates the report uses, and riders crowd the busiest channel by the TCQSM's shares.</p>
+  </div>
+
+  <div class="controls">
+    <button id="play" type="button">Replay</button>
+    <button id="speed" type="button" class="secondary">Speed: 3×</button>
+    <div class="legend"><span><i style="background:var(--alight)"></i>Getting off</span><span><i style="background:var(--board)"></i>Getting on</span></div>
+  </div>
+
+  <section class="bus" id="bus-xd40">
+    <header><h2>New Flyer Xcelsior 40 ft <span>· 2 doors, 2 channels</span></h2><span class="clock">0.0 s</span></header>
+    <div class="plan"></div>
+  </section>
+
+  <section class="bus" id="bus-urbino">
+    <header><h2>Solaris Urbino 12 <span>· 3 doors, 6 channels</span></h2><span class="clock">0.0 s</span></header>
+    <div class="plan"></div>
+  </section>
+
+  <div class="bars" aria-label="Time at the stop">
+    <div class="bar"><span>2 doors</span><div class="track"><div class="fill" id="fill-xd40"></div></div><output id="out-xd40">0.0 s</output></div>
+    <div class="bar"><span>3 doors</span><div class="track"><div class="fill" id="fill-urbino"></div></div><output id="out-urbino">0.0 s</output></div>
+  </div>
+
+  <div class="notes">
+    <p><strong>Timing.</strong> Boarding 1.75 s and alighting 1.75 s per rider per channel, 2.5 s alighting at the front door (TCQSM 4th ed.).
+      The busiest channel takes 75% of riders off and 60% on with 2 channels, 25% of each with 6, as in the report, so the stop lasts 2.36 s and 0.88 s per rider pair.</p>
+    <p><strong>Xcelsior 40.</strong> A New York XD40 as the Altoona bus test measured it: 86.0 in front overhang, 283.25 in wheelbase, 120.75 in rear overhang, 101.75 in wide, a 33.7 in front door and a 31.4 in rear door, 2 wheelchair positions.
+      Door positions and seats traced from New Flyer's standard 40 ft seating layout drawing, which has no dimensions.
+      <span class="tbd">Traced, not measured: door positions and seats.</span></p>
+    <p><strong>Urbino 12.</strong> 12,000 mm long, 2,550 mm wide, 5,900 mm wheelbase, 2,700 mm front and 3,400 mm rear overhang, doors 2-2-2 (Solaris technical data); doors 1,250 mm wide (Wikipedia, for the hydrogen version).
+      <span class="tbd">Not yet sourced: door positions and seats, drawn approximately.</span></p>
+  </div>
+
+  <section class="channels" id="channels">
+    <div>
+      <h1>Door channels</h1>
+      <p class="lede">A channel is a path through a door wide enough for one person at a time.
+        A door under 1 m wide has one; a door 1 to 1.6 m wide has two, so it moves twice as many riders in the same time,
+        whether both channels let riders off or one lets riders off while the other lets riders on.</p>
+    </div>
+    <div class="plan"></div>
+    <p class="notes-inline">Widths as the report gives them. Riders drawn about 0.5 m across, each channel passing one every 1.75 s, the TCQSM's time for alighting at a rear door and for boarding with fares paid off the bus. Shown at 2× speed.</p>
+  </section>
+</main>
+<!-- page.js -->
+</body>
+</html>

@@ -1,0 +1,319 @@
+// Drawing, shared by the page and the exporters: each figure as a tree of SVG elements,
+// plus the attributes that change from moment to moment, so the page sets them on the DOM
+// and the SVG exporter turns them into animations.
+
+import { channelPose, DOORS, LANES, POOL, VIEW_H as CH_H, VIEW_W as CH_W, WALL } from "./channels.ts";
+import { type Bus, doorsClosedAt, driveAt, poseAt, type Run } from "./sim.ts";
+
+export const PX = 50; // SVG units per meter
+export const FONT = "Yaldevi, 'Segoe UI', system-ui, sans-serif";
+
+export const COLORS = {
+  fg: "#000516",
+  muted: "#5b6478",
+  blue: "#0032d4",
+  navy: "#000e80",
+  alight: "#e8892b",
+  board: "#0032d4",
+  alightHead: "#a8560f",
+  boardHead: "#001466",
+  body: "#f3f5fa",
+  seat: "#c9d1e3",
+  walk: "#e9e7e1",
+  road: "#c8ccd4",
+  curb: "#9aa0ab",
+  wheel: "#2a2f3a",
+} as const;
+
+export type Attrs = Record<string, string | number>;
+
+export interface El {
+  tag: string;
+  attrs: Attrs;
+  children: (El | string)[];
+}
+
+export function el(tag: string, attrs: Attrs = {}, parent?: El): El {
+  const e: El = { tag, attrs, children: [] };
+  parent?.children.push(e);
+  return e;
+}
+
+export function text(parent: El, s: string, attrs: Attrs): El {
+  const t = el("text", { "font-family": FONT, ...attrs }, parent);
+  t.children.push(s);
+  return t;
+}
+
+const escape = (s: string): string =>
+  s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+
+export function serialize(e: El): string {
+  const attrs = Object.entries(e.attrs)
+    .map(([k, v]) => ` ${k}="${escape(String(v))}"`)
+    .join("");
+  if (e.children.length === 0) return `<${e.tag}${attrs}/>`;
+  const inner = e.children.map((c) => (typeof c === "string" ? escape(c) : serialize(c))).join("");
+  return `<${e.tag}${attrs}>${inner}</${e.tag}>`;
+}
+
+/** Meters to SVG units, rounded so the markup stays short. */
+export const m = (v: number): number => +(v * PX).toFixed(2);
+
+/** A rider seen from above, facing +x: shoulders and head, about 0.5 m across. */
+export function person(parent: El, off: boolean, id: string): El {
+  const p = el("g", { id }, parent);
+  el(
+    "ellipse",
+    { rx: m(0.14), ry: m(0.24), fill: off ? COLORS.alight : COLORS.board, stroke: "#ffffff", "stroke-width": 1.2 },
+    p,
+  );
+  el("circle", { cx: m(0.02), r: m(0.09), fill: off ? COLORS.alightHead : COLORS.boardHead }, p);
+  return p;
+}
+
+const OX = 0.8; // bus offset in the drawing, m
+const OY = 0.6;
+const VIEW_W = 14;
+const VIEW_H = 6.6;
+
+export interface BusScene {
+  svg: El;
+  bus: El;
+  leaves: El[];
+  riders: El[];
+}
+
+export function busScene(run: Run, label: string): BusScene {
+  const bus: Bus = run.bus;
+  const key = run.key;
+  const W = bus.width;
+  const L = bus.length;
+  const svg = el("svg", {
+    xmlns: "http://www.w3.org/2000/svg",
+    viewBox: `0 0 ${m(VIEW_W)} ${m(VIEW_H)}`,
+    role: "img",
+    "aria-label": label,
+  });
+
+  // Street, curb, sidewalk.
+  const curbY = OY + W + 0.35;
+  el("rect", { x: 0, y: 0, width: m(VIEW_W), height: m(curbY), fill: COLORS.road }, svg);
+  el("rect", { x: 0, y: m(curbY), width: m(VIEW_W), height: m(VIEW_H), fill: COLORS.walk }, svg);
+  el("line", { x1: 0, x2: m(VIEW_W), y1: m(curbY), y2: m(curbY), stroke: COLORS.curb, "stroke-width": 2 }, svg);
+  text(svg, "Sidewalk", {
+    x: m(VIEW_W - 0.3),
+    y: m(VIEW_H - 0.3),
+    "text-anchor": "end",
+    "font-size": 13,
+    fill: COLORS.muted,
+  });
+
+  // Mirrored so the front is at the right: the bus heads right with its doors on the curb side below, as in the US.
+  const world = el("g", { transform: `translate(${m(OX + L)} ${m(OY)}) scale(-1 1)` }, svg);
+  // The bus itself, moved as one when it pulls away.
+  const g = el("g", { id: `${key}-bus` }, world);
+  // Wheels, under the body.
+  for (const ax of [bus.frontAxle, bus.rearAxle]) {
+    for (const y of [-0.08, W - 0.22]) {
+      el("rect", { x: m(ax - 0.5), y: m(y), width: m(1.0), height: m(0.3), rx: 4, fill: COLORS.wheel }, g);
+    }
+  }
+  // Body, with the windshield at the front.
+  el(
+    "rect",
+    { x: 0, y: 0, width: m(L), height: m(W), rx: m(0.35), fill: COLORS.body, stroke: COLORS.navy, "stroke-width": 2.5 },
+    g,
+  );
+  el(
+    "path",
+    {
+      d: `M ${m(0.12)} ${m(0.25)} Q ${m(0.02)} ${m(W / 2)} ${m(0.12)} ${m(W - 0.25)}`,
+      fill: "none",
+      stroke: COLORS.navy,
+      "stroke-width": 4,
+    },
+    g,
+  );
+  // Wheel wells.
+  for (const ax of [bus.frontAxle, bus.rearAxle]) {
+    for (const y of [0.06, W - 0.46]) {
+      el(
+        "rect",
+        { x: m(ax - 0.55), y: m(y), width: m(1.1), height: m(0.4), rx: 6, fill: COLORS.seat, opacity: 0.6 },
+        g,
+      );
+    }
+  }
+  // Driver.
+  el(
+    "rect",
+    { x: m(0.55), y: m(0.2), width: m(0.6), height: m(0.6), rx: 4, fill: COLORS.navy, opacity: 0.85 },
+    g,
+  );
+  for (const z of bus.zones) {
+    el(
+      "rect",
+      {
+        x: m(z.x0),
+        y: m(z.street ? 0.1 : W - 0.9),
+        width: m(z.x1 - z.x0),
+        height: m(0.8),
+        rx: 4,
+        fill: "none",
+        stroke: COLORS.seat,
+        "stroke-width": 1.5,
+        "stroke-dasharray": "3 3",
+      },
+      g,
+    );
+  }
+  for (const s of bus.seats) {
+    const sw = 0.42;
+    const sh = s.side ? 0.36 : 0.4;
+    el(
+      "rect",
+      { x: m(s.x - sw / 2), y: m(s.y - sh / 2), width: m(sw), height: m(sh), rx: 3, fill: COLORS.seat },
+      g,
+    );
+  }
+  // Doors: a gap in the curb-side wall, with each channel marked.
+  const leaves: El[] = [];
+  bus.doors.forEach((d, di) => {
+    el("rect", { x: m(d.x - d.w / 2), y: m(W - 0.06), width: m(d.w), height: m(0.12), fill: COLORS.walk }, g);
+    el(
+      "rect",
+      {
+        x: m(d.x - d.w / 2),
+        y: m(W - 0.05),
+        width: m(d.w),
+        height: m(0.1),
+        fill: "none",
+        stroke: COLORS.blue,
+        "stroke-width": 1.5,
+        "stroke-dasharray": "4 3",
+      },
+      g,
+    );
+    // Two leaves that close across the opening when the stop is over.
+    [-1, 1].forEach((s, si) => {
+      leaves.push(
+        el(
+          "rect",
+          {
+            id: `${key}-leaf-${di}-${si}`,
+            x: m(d.x + (s < 0 ? -d.w / 2 : 0)),
+            y: m(W - 0.07),
+            width: m(d.w / 2),
+            height: m(0.14),
+            fill: COLORS.navy,
+            opacity: 0,
+          },
+          g,
+        ),
+      );
+    });
+  });
+  const layer = el("g", {}, world);
+  const riders = run.tracks.map((tr, i) => person(layer, tr.kind === "off", `${key}-r${i}`));
+  return { svg, bus: g, leaves, riders };
+}
+
+/** The attributes of a bus figure that change with time, at `t`. */
+export interface BusFrame {
+  bus: Attrs;
+  leaves: Attrs[];
+  riders: Attrs[];
+}
+
+export function busFrame(run: Run, t: number): BusFrame {
+  const closed = doorsClosedAt(run, t);
+  const leaves = run.bus.doors.flatMap(() => [{ opacity: closed ? 1 : 0 }, { opacity: closed ? 1 : 0 }]);
+  const riders = run.tracks.map((_, i) => {
+    const p = poseAt(run, i, t);
+    return {
+      transform: `translate(${m(p.x)} ${m(p.y)}) rotate(${+((p.heading * 180) / Math.PI).toFixed(1)})`,
+      opacity: +p.opacity.toFixed(2),
+    };
+  });
+  return { bus: { transform: `translate(${-m(driveAt(run, t))} 0)` }, leaves, riders };
+}
+
+export interface ChannelScene {
+  svg: El;
+  /** Per lane, its riders. */
+  riders: El[][];
+}
+
+export function channelScene(): ChannelScene {
+  const svg = el("svg", {
+    xmlns: "http://www.w3.org/2000/svg",
+    viewBox: `0 0 ${m(CH_W)} ${m(CH_H)}`,
+    role: "img",
+    "aria-label":
+      "A single-channel door passes one rider at a time; a double-channel door passes two side by side, either both off or one off and one on",
+  });
+  el("rect", { x: 0, y: 0, width: m(CH_W), height: m(WALL), fill: COLORS.body }, svg);
+  el("rect", { x: 0, y: m(WALL), width: m(CH_W), height: m(CH_H - WALL), fill: COLORS.walk }, svg);
+  const label = (x: number, y: number, s: string, attrs: Attrs = {}): El =>
+    text(svg, s, { x: m(x), y: m(y), "text-anchor": "middle", "font-size": 15, fill: COLORS.fg, ...attrs });
+  // The bus's side wall, broken by each door.
+  let from = 0;
+  for (const d of DOORS) {
+    el(
+      "rect",
+      { x: m(from), y: m(WALL - 0.06), width: m(d.x - d.w / 2 - from), height: m(0.12), fill: COLORS.navy },
+      svg,
+    );
+    from = d.x + d.w / 2;
+    for (const lx of d.lanes) {
+      el(
+        "line",
+        {
+          x1: m(d.x + lx),
+          x2: m(d.x + lx),
+          y1: m(0.65),
+          y2: m(CH_H - 0.25),
+          stroke: COLORS.blue,
+          "stroke-width": 1.5,
+          "stroke-dasharray": "5 5",
+          opacity: 0.45,
+        },
+        svg,
+      );
+    }
+    // The opening, marked across the gap and labeled beside it.
+    el(
+      "rect",
+      { x: m(d.x - d.w / 2), y: m(WALL - 0.03), width: m(d.w), height: m(0.06), fill: COLORS.blue, opacity: 0.5 },
+      svg,
+    );
+    for (const s of [-1, 1]) {
+      el(
+        "rect",
+        { x: m(d.x + (s * d.w) / 2 - 0.04), y: m(WALL - 0.14), width: m(0.08), height: m(0.28), fill: COLORS.navy },
+        svg,
+      );
+    }
+    label(d.x + d.w / 2 + 0.2, WALL + 0.32, d.width, { "text-anchor": "start", "font-size": 12, fill: COLORS.muted });
+    label(d.x, 0.4, d.title, { "font-weight": 600, fill: COLORS.navy, "font-size": 14 });
+  }
+  el("rect", { x: m(from), y: m(WALL - 0.06), width: m(CH_W - from), height: m(0.12), fill: COLORS.navy }, svg);
+  label(0.25, WALL - 0.2, "Bus", { "text-anchor": "start", "font-size": 11, fill: COLORS.muted });
+  label(0.25, WALL + 0.38, "Sidewalk", { "text-anchor": "start", "font-size": 11, fill: COLORS.muted });
+  const layer = el("g", {}, svg);
+  const riders = LANES.map((lane, li) =>
+    Array.from({ length: POOL }, (_, j) => person(layer, !lane.inbound, `ch-${li}-${j}`)),
+  );
+  return { svg, riders };
+}
+
+/** The attributes of the channel figure's riders at `t`, per lane. */
+export function channelFrame(t: number): Attrs[][] {
+  return LANES.map((lane) =>
+    Array.from({ length: POOL }, (_, j) => {
+      const p = channelPose(lane, j, t);
+      return { transform: `translate(${m(lane.x)} ${m(p.y)}) rotate(${lane.sign * 90})`, opacity: p.visible ? 1 : 0 };
+    }),
+  );
+}
