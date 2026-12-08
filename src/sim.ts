@@ -63,7 +63,7 @@ export interface Bus {
 export type BusKey = "xd40" | "urbino";
 
 /**
- * Which channels riders crowd, by the TCQSM's Exhibit 6-58 (3rd ed., p. 6-68),
+ * Which channels riders crowd, by the TCQSM's Exhibit 6-49 (4th ed., p. 6-78),
  * where the busiest channel takes 60% of riders on and 75% off with 2 channels, and 25% of each with 6:
  * - `conservative`: the busiest channel for getting on is also the busiest for getting off,
  *   which, the TCQSM says, "produces a conservative result";
@@ -156,7 +156,7 @@ export const BUSES: Record<BusKey, Bus> = {
     zones: [],
     // Riders off and on per channel: one middle-door channel the busiest, with the TCQSM's 25% of each,
     // and the other 15 off and 15 on spread evenly over the other five channels,
-    // as the note to the TCQSM's Exhibit 6-58 (3rd ed., p. 6-68) divides boarding riders among the remaining channels.
+    // as the note to the TCQSM's Exhibit 6-49 (4th ed., p. 6-78) divides boarding riders among the remaining channels.
     // Split, the busiest for getting off and for getting on are the middle door's two channels,
     // the door the conservative version crowds, rather than the front door's, where getting off takes longer:
     // the one nearer the back for getting off, and the one nearer the front for getting on,
