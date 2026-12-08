@@ -141,8 +141,8 @@ export const BUSES: Record<BusKey, Bus> = {
     seats: gridSeats(12.0, 2.55, 2.7, 2.7 + 5.9, URBINO_DOORS),
     zones: [],
     // Riders off and on per channel: one middle-door channel the busiest, with the TCQSM's 25% of each,
-    // and, as an assumption, since the TCQSM gives only the busiest channel's share,
-    // the other 15 off and 15 on spread evenly over the other five channels.
+    // and the other 15 off and 15 on spread evenly over the other five channels,
+    // as the note to the TCQSM's Exhibit 6-58 (3rd ed., p. 6-68) divides boarding riders among the remaining channels.
     load: [
       [
         { off: 3, on: 3 },
