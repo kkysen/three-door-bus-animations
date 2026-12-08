@@ -18,7 +18,7 @@ export const COLORS = {
   alightHead: "#a8560f",
   boardHead: "#001466",
   body: "#f3f5fa",
-  seat: "#c9d1e3",
+  seat: "#dce1eb",
   walk: "#e9e7e1",
   road: "#c8ccd4",
   curb: "#9aa0ab",
@@ -65,7 +65,7 @@ export function person(parent: El, off: boolean, id: string): El {
   const p = el("g", { id }, parent);
   el(
     "ellipse",
-    { rx: m(0.14), ry: m(0.24), fill: off ? COLORS.alight : COLORS.board, stroke: "#ffffff", "stroke-width": 1.2 },
+    { rx: m(0.14), ry: m(0.24), fill: off ? COLORS.alight : COLORS.board, stroke: "#ffffff", "stroke-width": 2.4 },
     p,
   );
   el("circle", { cx: m(0.02), r: m(0.09), fill: off ? COLORS.alightHead : COLORS.boardHead }, p);
