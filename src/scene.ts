@@ -4,6 +4,7 @@
 
 import {
   channelPose,
+  cyclingPose,
   DOORS,
   LANES,
   POOL,
@@ -92,6 +93,8 @@ const VIEW_W = SIGN_X + 0.4;
 // Below the bus, the sidewalk is as deep as the longest queue, four rows from a meter past the bus,
 // with a scale bar below where riders walk to.
 const VIEW_H = 5.85;
+/** A bus plan's size, in SVG units. */
+export const BUS_VIEW = { width: m(VIEW_W), height: m(VIEW_H) };
 
 export interface BusScene {
   svg: El;
@@ -99,6 +102,8 @@ export interface BusScene {
   ghost: El;
   leaves: El[];
   riders: El[];
+  /** The group the riders are drawn in, above the bus. */
+  layer: El;
 }
 
 export function busScene(run: Run, label: string): BusScene {
@@ -301,7 +306,7 @@ export function busScene(run: Run, label: string): BusScene {
   });
   const layer = el("g", {}, world);
   const riders = run.tracks.map((tr, i) => person(layer, tr.kind === "off", `${key}-r${i}`));
-  return { svg, bus: g, ghost, leaves, riders };
+  return { svg, bus: g, ghost, leaves, riders, layer };
 }
 
 /** A door leaf from the side `s` of door `d`, `shut` of the way across its half of the opening, in SVG units. */
@@ -441,10 +446,11 @@ export function channelScene(): ChannelScene {
 }
 
 /** The attributes of the channel figure's riders at `t`, per lane. */
-export function channelState(t: number): RiderState[][] {
+/** The channel figure's riders at `t`; `cycling` keeps each drawn rider on one rider throughout, for a loop. */
+export function channelState(t: number, cycling = false): RiderState[][] {
   return LANES.map((lane) =>
     Array.from({ length: POOL }, (_, j) => {
-      const p = channelPose(lane, j, t);
+      const p = (cycling ? cyclingPose : channelPose)(lane, j, t);
       return { x: m(lane.x), y: m(p.y), deg: lane.sign * 90, opacity: p.visible ? 1 : 0 };
     }),
   );

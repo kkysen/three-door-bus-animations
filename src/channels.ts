@@ -67,11 +67,30 @@ export interface ChannelPose {
  * then walking on at `WALK` once through.
  */
 export function channelPose(lane: ChannelLane, j: number, t: number): ChannelPose {
+  return riderPose(lane, firstShown(lane, t) + j, t);
+}
+
+/** The first of the `POOL` riders a lane shows at `t`, four already through the door. */
+function firstShown(lane: ChannelLane, t: number): number {
+  return Math.floor((t - lane.lag) / ALIGHT) - 4;
+}
+
+/** Where a lane's `r`th rider is at `t`, the one due at the door at `r * ALIGHT`. */
+export function riderPose(lane: ChannelLane, r: number, t: number): ChannelPose {
   const tl = t - lane.lag;
-  const n0 = Math.floor(tl / ALIGHT) - 4;
-  const due = (n0 + j) * ALIGHT;
+  const due = r * ALIGHT;
   const y = lane.doorY + lane.sign * (tl < due ? -(QUEUE_GAP * (due - tl)) / ALIGHT : WALK * (tl - due));
   return { y, visible: !(y < 0.75 || y > WALK_END) };
+}
+
+/**
+ * Where the `j`th of a lane's riders is at `t` when each of the `POOL` drawn stands for every `POOL`th rider,
+ * so each moves without a jump while in sight, and a loop of `POOL * ALIGHT` repeats exactly.
+ */
+export function cyclingPose(lane: ChannelLane, j: number, t: number): ChannelPose {
+  const first = firstShown(lane, t);
+  const r = first + ((((j - first) % POOL) + POOL) % POOL);
+  return riderPose(lane, r, t);
 }
 
 /** Riders a minute through one channel, one every `ALIGHT` seconds. */

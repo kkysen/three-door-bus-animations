@@ -5,11 +5,13 @@
   "scripts": {
     "build": "bun scripts/build.ts",
     "typecheck": "tsc --noEmit",
-    "shots": "bun scripts/shots.ts"
+    "shots": "bun scripts/shots.ts",
+    "svg": "bun scripts/svg.ts"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
     "playwright": "1.65.1",
+    "subset-font": "2.10.0",
     "typescript": "7.0.2"
   }
 }
