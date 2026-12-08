@@ -1,4 +1,4 @@
-# Builds the page, the animated SVGs, and the video, and deploys them to GitHub Pages.
+# Builds the page, the animated SVGs, the video, and the GIF, and deploys them to GitHub Pages.
 name: Pages
 
 on:
@@ -27,12 +27,13 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      # Chromium's headless shell, which the video is drawn in, and `ffmpeg`, which encodes it.
+      # Chromium's headless shell, which the video and the GIF are drawn in, and `ffmpeg`, which encodes them.
       - run: bunx playwright install --with-deps --only-shell chromium
       - run: sudo apt-get install --yes ffmpeg
       - run: bun run build
       - run: bun run svg
       - run: bun run mp4
+      - run: bun run gif
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist

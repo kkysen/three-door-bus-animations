@@ -16,6 +16,8 @@ make all of these, so they cannot drift apart:
   What draws when animation is ignored, as `typst` does, is the still frame for a PDF.
 - `bus-stop.mp4`: the bus stop as a 1080 by 1350 video for social media;
   `bun run mp4 [bus-stop.svg] [out.mp4]` renders it with Playwright and `ffmpeg`.
+- `bus-stop.gif`: the same frames as an 810 by 1,013 GIF, which Google Docs plays;
+  `bun run gif [bus-stop.svg] [out.gif]` renders it.
 
 A push to `main` builds all of them and deploys them to GitHub Pages.
 None of them is committed.
