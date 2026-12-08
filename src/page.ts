@@ -74,6 +74,10 @@ let t = 0;
 let last: number | null = null;
 let running = false;
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const pauseButton = need(document, "#pause", HTMLButtonElement);
+const scrub = need(document, "#scrub", HTMLInputElement);
+const scrubOut = need(document, "#scrub-out", HTMLOutputElement);
+scrub.max = String(END);
 
 function show(): void {
   for (const s of shown) {
@@ -90,6 +94,10 @@ function show(): void {
     s.out.textContent = `${upTo.toFixed(1)} s`;
   }
   for (const { tick, at } of ticks) tick.hidden = t < at;
+  scrub.value = String(t);
+  scrubOut.textContent = `${t.toFixed(1)} s`;
+  scrub.setAttribute("aria-valuetext", `${t.toFixed(1)} seconds`);
+  pauseButton.textContent = running ? "Pause" : "Play";
 }
 
 function frame(now: number): void {
@@ -97,27 +105,55 @@ function frame(now: number): void {
   const dt = last === null ? 0 : Math.min(0.1, (now - last) / 1000) * speed;
   last = now;
   t = Math.min(END, t + dt);
+  if (t >= END) running = false;
   show();
-  if (t < END) requestAnimationFrame(frame);
-  else running = false;
+  if (running) requestAnimationFrame(frame);
 }
 
-function play(): void {
-  t = 0;
+function resume(): void {
+  if (t >= END) t = 0;
   last = null;
-  if (reduce) {
-    // The end state, without animating.
-    t = END;
-    show();
-    return;
-  }
   if (!running) {
     running = true;
     requestAnimationFrame(frame);
   }
+  show();
 }
 
-need(document, "#play", HTMLButtonElement).addEventListener("click", play);
+function pause(): void {
+  running = false;
+  show();
+}
+
+function replay(): void {
+  t = 0;
+  resume();
+}
+
+need(document, "#play", HTMLButtonElement).addEventListener("click", replay);
+pauseButton.addEventListener("click", () => (running ? pause() : resume()));
+
+// Dragging the slider pauses playback and shows that moment; letting go resumes it if it was playing.
+let resumeAfterScrub = false;
+const startScrub = (): void => {
+  if (running) {
+    resumeAfterScrub = true;
+    pause();
+  }
+};
+scrub.addEventListener("pointerdown", startScrub);
+scrub.addEventListener("input", () => {
+  startScrub();
+  t = Number(scrub.value);
+  show();
+});
+const endScrub = (): void => {
+  if (resumeAfterScrub) {
+    resumeAfterScrub = false;
+    resume();
+  }
+};
+for (const type of ["change", "pointerup", "pointercancel"]) scrub.addEventListener(type, endScrub);
 need(document, "#speed", HTMLButtonElement).addEventListener("click", (e) => {
   speed = speed === 3 ? 1 : speed === 1 ? 6 : 3;
   if (e.currentTarget instanceof HTMLElement) e.currentTarget.textContent = `Speed: ${speed}×`;
@@ -148,4 +184,10 @@ function channels(): void {
 }
 
 channels();
-play();
+if (reduce) {
+  // With reduced motion, nothing moves until asked to: the stop as it ends, to play or drag through.
+  t = END;
+  show();
+} else {
+  replay();
+}

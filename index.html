@@ -41,6 +41,17 @@
     padding: 6px 16px; border-radius: 4px; cursor: pointer;
   }
   button.secondary { background: var(--bg); color: var(--blue); }
+  /* As wide for "Pause" as for "Play", so the buttons after it stay put. */
+  #pause { min-width: 5.5em; }
+  /* The time slider: a thumb big enough to drag by touch, on a thin track. */
+  .scrub { display: flex; gap: 12px; align-items: center; margin-top: -8px; }
+  .scrub output { min-width: 3.5rem; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--navy); }
+  .scrub input { flex: 1; min-width: 0; height: 36px; margin: 0; background: none; appearance: none; -webkit-appearance: none; cursor: pointer; }
+  .scrub input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--rule); }
+  .scrub input::-moz-range-track { height: 6px; border-radius: 3px; background: var(--rule); }
+  .scrub input::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -9px; border-radius: 50%; background: var(--blue); border: 3px solid var(--bg); box-shadow: 0 0 0 1px var(--blue); }
+  .scrub input::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--blue); border: 3px solid var(--bg); box-shadow: 0 0 0 1px var(--blue); }
+  .scrub input:focus-visible { outline: 3px solid var(--alight); outline-offset: 2px; }
   button:focus-visible { outline: 3px solid var(--alight); outline-offset: 2px; }
   .legend { display: flex; gap: 16px; color: var(--muted); font-size: 0.9rem; flex-wrap: wrap; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
@@ -93,8 +104,14 @@
 
   <div class="controls">
     <button id="play" type="button">Replay</button>
+    <button id="pause" type="button" class="secondary">Pause</button>
     <button id="speed" type="button" class="secondary">Speed: 3×</button>
     <div class="legend"><span><i style="background:var(--alight)"></i>Getting off</span><span><i style="background:var(--board)"></i>Getting on</span></div>
+  </div>
+
+  <div class="scrub">
+    <input id="scrub" type="range" min="0" max="60" step="0.05" value="0" aria-label="Time at the stop">
+    <output id="scrub-out" for="scrub">0.0 s</output>
   </div>
 
   <section class="bus" id="bus-xd40">
