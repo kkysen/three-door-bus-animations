@@ -130,9 +130,10 @@ export function busScene(run: Run, label: string): BusScene {
   // The curb: a band of stone 0.15 m wide, its street edge drawn darker.
   el("rect", { x: 0, y: m(curbY), width: m(VIEW_W), height: m(0.15), fill: COLORS.curbTop }, svg);
   el("line", { x1: 0, x2: m(VIEW_W), y1: m(curbY), y2: m(curbY), stroke: COLORS.curb, "stroke-width": 2 }, svg);
-  // Ending well clear of the stop's label, so the two stay apart however large the page sets them.
+  // Between the queues at the front door and the next one back, where no rider stands or walks however long they are,
+  // and well clear of the stop's label, so the two stay apart however large the page sets them.
   text(svg, "Sidewalk", {
-    x: m(SIGN_X - 0.5),
+    x: m(SIGN_X - 3.0),
     y: m(VIEW_H - 0.3),
     "text-anchor": "end",
     class: PLAN_LABEL,
