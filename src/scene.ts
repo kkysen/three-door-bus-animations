@@ -22,6 +22,7 @@ export const COLORS = {
   walk: "#e9e7e1",
   road: "#c8ccd4",
   curb: "#9aa0ab",
+  curbTop: "#d3d0c8",
   wheel: "#2a2f3a",
 } as const;
 
@@ -72,13 +73,15 @@ export function person(parent: El, off: boolean, id: string): El {
   return p;
 }
 
-// The bus's offset in the drawing, m: just clear of the wheels above, and 0.35 m behind the rear,
-// with as much again in front of the longer bus.
+// The bus's offset in the drawing, m: just clear of the wheels above, and 0.35 m behind the rear.
 const OX = 0.35;
 const OY = 0.25;
-const VIEW_W = 13.15;
-// Below the bus, the sidewalk is as deep as the longest queue: four rows from a meter past the bus.
-const VIEW_H = 5.7;
+// The bus stop sign stands at the curb, just ahead of where the longer bus's front stops.
+const SIGN_X = OX + 12.446 + 0.3;
+const VIEW_W = SIGN_X + 0.4;
+// Below the bus, the sidewalk is as deep as the longest queue, four rows from a meter past the bus,
+// with a scale bar below where riders walk to.
+const VIEW_H = 5.85;
 
 export interface BusScene {
   svg: El;
@@ -104,14 +107,63 @@ export function busScene(run: Run, label: string): BusScene {
   const curbY = OY + W + 0.35;
   el("rect", { x: 0, y: 0, width: m(VIEW_W), height: m(curbY), fill: COLORS.road }, svg);
   el("rect", { x: 0, y: m(curbY), width: m(VIEW_W), height: m(VIEW_H), fill: COLORS.walk }, svg);
+  // The curb: a band of stone 0.15 m wide, its street edge drawn darker.
+  el("rect", { x: 0, y: m(curbY), width: m(VIEW_W), height: m(0.15), fill: COLORS.curbTop }, svg);
   el("line", { x1: 0, x2: m(VIEW_W), y1: m(curbY), y2: m(curbY), stroke: COLORS.curb, "stroke-width": 2 }, svg);
   text(svg, "Sidewalk", {
-    x: m(VIEW_W - 0.3),
+    x: m(SIGN_X - 0.3),
     y: m(VIEW_H - 0.3),
     "text-anchor": "end",
-    "font-size": 13,
+    "font-size": 15,
     fill: COLORS.muted,
   });
+  // The bus stop sign, seen from above: its pole at the curb, its blade facing oncoming traffic.
+  el(
+    "rect",
+    { x: m(SIGN_X - 0.04), y: m(curbY + 0.2), width: m(0.08), height: m(0.5), rx: 1.5, fill: COLORS.blue },
+    svg,
+  );
+  el("circle", { cx: m(SIGN_X), cy: m(curbY + 0.2), r: m(0.07), fill: COLORS.navy }, svg);
+  text(svg, "Bus stop", {
+    x: m(SIGN_X),
+    y: m(curbY + 0.85),
+    transform: `rotate(90 ${m(SIGN_X)} ${m(curbY + 0.85)})`,
+    "dominant-baseline": "central",
+    "font-size": 15,
+    "font-weight": 600,
+    fill: COLORS.navy,
+  });
+  // A scale bar, 2 m in halves, at the back of the sidewalk where no rider walks.
+  const barY = VIEW_H - 0.3;
+  for (let i = 0; i < 4; i++) {
+    el(
+      "rect",
+      {
+        x: m(OX + i * 0.5),
+        y: m(barY - 0.07),
+        width: m(0.5),
+        height: m(0.07),
+        fill: i % 2 === 0 ? COLORS.fg : "#ffffff",
+        stroke: COLORS.fg,
+        "stroke-width": 1,
+      },
+      svg,
+    );
+  }
+  for (const [x, s] of [
+    [0, "0"],
+    [1, "1"],
+    [2, "2 m"],
+  ] as const) {
+    text(svg, s, {
+      x: m(OX + x),
+      y: m(barY - 0.17),
+      "text-anchor": x === 2 ? "start" : "middle",
+      dx: x === 2 ? -4 : 0,
+      "font-size": 15,
+      fill: COLORS.fg,
+    });
+  }
 
   // Mirrored so the front is at the right: the bus heads right with its doors on the curb side below, as in the US.
   // Where the bus stood, kept as a faint outline once it pulls away, so the panel never goes blank.
