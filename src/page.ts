@@ -73,6 +73,12 @@ let speed = 3;
 let t = 0;
 let last: number | null = null;
 let running = false;
+/** Seconds the last frame holds before the stop plays again, as the SVG holds it. */
+const HOLD = 3;
+// Whether the stop plays again by itself once it ends: from Play or Replay until paused or dragged,
+// and the wait to play it again, while the last frame holds.
+let autoReplay = false;
+let held: ReturnType<typeof setTimeout> | null = null;
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const pauseButton = need(document, "#pause", HTMLButtonElement);
 const scrub = need(document, "#scrub", HTMLInputElement);
@@ -97,8 +103,10 @@ function show(): void {
   scrub.value = String(t);
   scrubOut.textContent = `${t.toFixed(1)} s`;
   scrub.setAttribute("aria-valuetext", `${t.toFixed(1)} seconds`);
-  const action = running ? "Pause" : "Play";
-  pauseButton.dataset.playing = String(running);
+  // While the last frame holds before the stop plays again, it is still playing, so the button pauses it.
+  const playing = running || held !== null;
+  const action = playing ? "Pause" : "Play";
+  pauseButton.dataset.playing = String(playing);
   pauseButton.setAttribute("aria-label", action);
   pauseButton.title = action;
 }
@@ -108,7 +116,15 @@ function frame(now: number): void {
   const dt = last === null ? 0 : Math.min(0.1, (now - last) / 1000) * speed;
   last = now;
   t = Math.min(END, t + dt);
-  if (t >= END) running = false;
+  if (t >= END) {
+    running = false;
+    if (autoReplay) {
+      held = setTimeout(() => {
+        held = null;
+        replay();
+      }, HOLD * 1000);
+    }
+  }
   show();
   if (running) requestAnimationFrame(frame);
 }
@@ -133,12 +149,36 @@ function replay(): void {
   resume();
 }
 
-need(document, "#play", HTMLButtonElement).addEventListener("click", replay);
-pauseButton.addEventListener("click", () => (running ? pause() : resume()));
+/** Stops the stop from playing again by itself, until Play or Replay is pressed. */
+function stopAutoReplay(): void {
+  autoReplay = false;
+  if (held !== null) {
+    clearTimeout(held);
+    held = null;
+  }
+}
 
-// Dragging the slider pauses playback and shows that moment; letting go resumes it if it was playing.
+// Play and Replay play the stop again by itself each time it ends, but with reduced motion, only once.
+need(document, "#play", HTMLButtonElement).addEventListener("click", () => {
+  stopAutoReplay();
+  autoReplay = !reduce;
+  replay();
+});
+pauseButton.addEventListener("click", () => {
+  if (running || held !== null) {
+    stopAutoReplay();
+    pause();
+  } else {
+    autoReplay = !reduce;
+    resume();
+  }
+});
+
+// Dragging the slider pauses playback and shows that moment; letting go resumes it if it was playing,
+// but no longer plays it again by itself.
 let resumeAfterScrub = false;
 const startScrub = (): void => {
+  stopAutoReplay();
   if (running) {
     resumeAfterScrub = true;
     pause();
@@ -192,5 +232,6 @@ if (reduce) {
   t = END;
   show();
 } else {
+  autoReplay = true;
   replay();
 }
