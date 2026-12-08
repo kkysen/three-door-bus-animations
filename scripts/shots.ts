@@ -27,7 +27,9 @@ for (const device of devices) {
   page.on("console", (msg) => {
     if (msg.type() === "error") errors.push(`${device.name}: ${msg.text()}`);
   });
+  // Installed paused, so nothing moves but by `runFor`, however long a screenshot takes.
   await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
   await page.goto(pathToFileURL(resolve(pagePath)).href);
   await page.evaluate(() => document.fonts.ready);
   let at = 0;
