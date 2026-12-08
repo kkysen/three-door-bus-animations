@@ -195,9 +195,9 @@ export function busScene(run: Run, label: string): BusScene {
     ghost,
   );
   text(ghost, `Left at ${run.dwell.toFixed(1)} s`, {
-    x: m(OX + L / 2),
+    x: m(OX + 0.4),
     y: m(OY + W / 2),
-    "text-anchor": "middle",
+    "text-anchor": "start",
     "dominant-baseline": "central",
     "font-size": 22,
     "font-weight": 600,
