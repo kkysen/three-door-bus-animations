@@ -96,6 +96,8 @@ const VIEW_W = SIGN_X + 0.4;
 const VIEW_H = 5.85;
 /** A bus plan's size, in SVG units. */
 export const BUS_VIEW = { width: m(VIEW_W), height: m(VIEW_H) };
+/** The class of a bus plan's own labels, the sidewalk's, the stop's, and the scale bar's, to size them apart from the rest. */
+export const PLAN_LABEL = "plan-label";
 
 export interface BusScene {
   svg: El;
@@ -128,10 +130,12 @@ export function busScene(run: Run, label: string): BusScene {
   // The curb: a band of stone 0.15 m wide, its street edge drawn darker.
   el("rect", { x: 0, y: m(curbY), width: m(VIEW_W), height: m(0.15), fill: COLORS.curbTop }, svg);
   el("line", { x1: 0, x2: m(VIEW_W), y1: m(curbY), y2: m(curbY), stroke: COLORS.curb, "stroke-width": 2 }, svg);
+  // Ending well clear of the stop's label, so the two stay apart however large the page sets them.
   text(svg, "Sidewalk", {
-    x: m(SIGN_X - 0.3),
+    x: m(SIGN_X - 0.5),
     y: m(VIEW_H - 0.3),
     "text-anchor": "end",
+    class: PLAN_LABEL,
     "font-size": 15,
     fill: COLORS.muted,
   });
@@ -147,6 +151,7 @@ export function busScene(run: Run, label: string): BusScene {
     y: m(curbY + 0.85),
     transform: `rotate(90 ${m(SIGN_X)} ${m(curbY + 0.85)})`,
     "dominant-baseline": "central",
+    class: PLAN_LABEL,
     "font-size": 15,
     "font-weight": 600,
     fill: COLORS.navy,
@@ -178,6 +183,7 @@ export function busScene(run: Run, label: string): BusScene {
       y: m(barY - 0.17),
       "text-anchor": x === 2 ? "start" : "middle",
       dx: x === 2 ? -4 : 0,
+      class: PLAN_LABEL,
       "font-size": 15,
       fill: COLORS.fg,
     });

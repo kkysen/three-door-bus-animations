@@ -72,6 +72,11 @@
       margin-right: calc(-1 * max(16px, env(safe-area-inset-right, 0px)));
     }
   }
+  /* A bus plan's own labels, set 15 units of its 675 across, draw under 11 px on a screen under 500 px wide,
+     so there they are set 20 units: about 11.6 px on a 390 px phone. */
+  @media (max-width: 500px) {
+    .bus .plan text.plan-label { font-size: 20px; }
+  }
   svg { display: block; width: 100%; height: auto; }
   @media (max-width: 600px) {
     h1 { font-size: 1.4rem; }
