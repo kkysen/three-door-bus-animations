@@ -304,11 +304,53 @@ export function busScene(run: Run, label: string): BusScene {
   return { svg, bus: g, ghost, leaves, riders };
 }
 
-/** A door leaf from the side `s` of door `d`, `shut` of the way across its half of the opening. */
-function leaf(d: Door, s: number, shut: number): Attrs {
+/** A door leaf from the side `s` of door `d`, `shut` of the way across its half of the opening, in SVG units. */
+function leaf(d: Door, s: number, shut: number): LeafState {
   const width = (d.w / 2) * shut;
   return { x: m(s < 0 ? d.x - d.w / 2 : d.x + d.w / 2 - width), width: m(width) };
 }
+
+export interface LeafState {
+  x: number;
+  width: number;
+}
+
+/** A rider drawn at `x`, `y` in SVG units, turned `deg` degrees. */
+export interface RiderState {
+  x: number;
+  y: number;
+  deg: number;
+  opacity: number;
+}
+
+/** What changes in a bus figure, at a moment: the numbers the page sets and the exporters animate. */
+export interface BusState {
+  /** How far the bus has moved, in SVG units, negative in the mirrored drawing. */
+  busX: number;
+  ghost: number;
+  leaves: LeafState[];
+  riders: RiderState[];
+}
+
+export function busState(run: Run, t: number): BusState {
+  const shut = doorsShutAt(run, t);
+  const drive = driveAt(run, t);
+  return {
+    busX: -m(drive),
+    // The outline fades in over the bus's first 1.5 m, as the bus uncovers it.
+    ghost: Math.min(1, drive / 1.5),
+    leaves: run.bus.doors.flatMap((d) => [leaf(d, -1, shut), leaf(d, 1, shut)]),
+    riders: run.tracks.map((_, i) => {
+      const p = poseAt(run, i, t);
+      return { x: m(p.x), y: m(p.y), deg: (p.heading * 180) / Math.PI, opacity: p.opacity };
+    }),
+  };
+}
+
+const riderAttrs = (r: RiderState): Attrs => ({
+  transform: `translate(${+r.x.toFixed(2)} ${+r.y.toFixed(2)}) rotate(${+r.deg.toFixed(1)})`,
+  opacity: +r.opacity.toFixed(2),
+});
 
 /** The attributes of a bus figure that change with time, at `t`. */
 export interface BusFrame {
@@ -319,19 +361,13 @@ export interface BusFrame {
 }
 
 export function busFrame(run: Run, t: number): BusFrame {
-  const shut = doorsShutAt(run, t);
-  const leaves = run.bus.doors.flatMap((d) => [leaf(d, -1, shut), leaf(d, 1, shut)]);
-  const riders = run.tracks.map((_, i) => {
-    const p = poseAt(run, i, t);
-    return {
-      transform: `translate(${m(p.x)} ${m(p.y)}) rotate(${+((p.heading * 180) / Math.PI).toFixed(1)})`,
-      opacity: +p.opacity.toFixed(2),
-    };
-  });
-  const drive = driveAt(run, t);
-  // The outline fades in over the bus's first 1.5 m, as the bus uncovers it.
-  const ghost = { opacity: +Math.min(1, drive / 1.5).toFixed(2) };
-  return { bus: { transform: `translate(${-m(drive)} 0)` }, ghost, leaves, riders };
+  const s = busState(run, t);
+  return {
+    bus: { transform: `translate(${s.busX} 0)` },
+    ghost: { opacity: +s.ghost.toFixed(2) },
+    leaves: s.leaves.map((l) => ({ x: l.x, width: l.width })),
+    riders: s.riders.map(riderAttrs),
+  };
 }
 
 export interface ChannelScene {
@@ -405,11 +441,15 @@ export function channelScene(): ChannelScene {
 }
 
 /** The attributes of the channel figure's riders at `t`, per lane. */
-export function channelFrame(t: number): Attrs[][] {
+export function channelState(t: number): RiderState[][] {
   return LANES.map((lane) =>
     Array.from({ length: POOL }, (_, j) => {
       const p = channelPose(lane, j, t);
-      return { transform: `translate(${m(lane.x)} ${m(p.y)}) rotate(${lane.sign * 90})`, opacity: p.visible ? 1 : 0 };
+      return { x: m(lane.x), y: m(p.y), deg: lane.sign * 90, opacity: p.visible ? 1 : 0 };
     }),
   );
+}
+
+export function channelFrame(t: number): Attrs[][] {
+  return channelState(t).map((lane) => lane.map(riderAttrs));
 }
