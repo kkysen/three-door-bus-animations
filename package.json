@@ -6,7 +6,8 @@
     "build": "bun scripts/build.ts",
     "typecheck": "tsc --noEmit",
     "shots": "bun scripts/shots.ts",
-    "svg": "bun scripts/svg.ts"
+    "svg": "bun scripts/svg.ts",
+    "mp4": "bun scripts/mp4.ts"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
