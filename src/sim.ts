@@ -385,6 +385,9 @@ export function simulate(key: BusKey, end: number): Run {
     return [queueSpot(lane, p.k, ahead)];
   };
 
+  // Whether `q`'s turn came after `p`'s, or at the same moment with `q` listed after `p`:
+  // of two riders on their way, the one whose turn came later gives way.
+  const after = (q: Rider, p: Rider): boolean => q.start > p.start || (q.start === p.start && riders.indexOf(q) > riders.indexOf(p));
   // Walk along the path at up to `top`, but wait rather than walk into someone close ahead.
   // A rider speeds up at `STRIDE` from a standstill, and slows at it to stop at the end of the path,
   // rather than starting and stopping at full speed.
@@ -409,7 +412,8 @@ export function simulate(key: BusKey, end: number): Run {
       const move = Math.min(d, budget);
       const nx = p.x + (dx / d) * move;
       const ny = p.y + (dy / d) * move;
-      // A rider whose turn has come squeezes past those still waiting; anyone else waits for the way to clear,
+      // A rider whose turn has come squeezes past those still waiting and those whose turn came later;
+      // anyone else waits for the way to clear,
       // and after a second shoulders through rather than stand deadlocked.
       const blocked =
         p.stuck < 1 &&
@@ -418,6 +422,7 @@ export function simulate(key: BusKey, end: number): Run {
             q !== p &&
             q.opacity > 0.5 &&
             !(p.phase === "go" && q.phase === "wait") &&
+            !(p.phase === "go" && q.phase === "go" && after(q, p)) &&
             Math.hypot(nx - q.x, ny - q.y) < 0.44 &&
             Math.hypot(nx - q.x, ny - q.y) < Math.hypot(p.x - q.x, p.y - q.y),
         );
