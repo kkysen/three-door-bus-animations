@@ -35,9 +35,9 @@ interface Shown {
 }
 
 const KEYS: BusKey[] = ["xd40", "urbino"];
-const END = endOf(KEYS.map((k) => BUSES[k]));
+const END = endOf(KEYS.map((k) => BUSES[k]), "conservative");
 const shown: Shown[] = KEYS.map((key) => {
-  const run = simulate(key, END);
+  const run = simulate(key, "conservative", END);
   const root = need(document, `#bus-${key}`, HTMLElement);
   const title = need(root, "h2", HTMLElement).textContent ?? key;
   const scene = busScene(run, `${title}: riders leaving and boarding at a stop`);

@@ -240,8 +240,8 @@ async function finish(svg: El): Promise<string> {
 }
 
 export async function busStopSvg(layout: Layout = FIGURE): Promise<string> {
-  const end = endOf(KEYS.map((k) => BUSES[k]));
-  const runs = KEYS.map((k) => simulate(k, end));
+  const end = endOf(KEYS.map((k) => BUSES[k]), "conservative");
+  const runs = KEYS.map((k) => simulate(k, "conservative", end));
   const longest = Math.max(...runs.map((r) => r.dwell));
   const steps = Math.round(end / DT);
   const simTimes = Array.from({ length: steps + 1 }, (_, k) => k * DT);

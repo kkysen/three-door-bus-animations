@@ -55,12 +55,22 @@ export interface Bus {
   doors: Door[];
   seats: Seat[];
   zones: Zone[];
-  /** Riders off and on, per door, per channel. */
-  load: ChannelLoad[][];
+  /** Riders off and on, per door, per channel, in each version of the stop. */
+  load: Record<Version, ChannelLoad[][]>;
   seed: number;
 }
 
 export type BusKey = "xd40" | "urbino";
+
+/**
+ * Which channels riders crowd, by the TCQSM's Exhibit 6-58 (3rd ed., p. 6-68),
+ * where the busiest channel takes 60% of riders on and 75% off with 2 channels, and 25% of each with 6:
+ * - `conservative`, as the report has it: the busiest channel for getting on is also the busiest for getting off,
+ *   which, the TCQSM says, "produces a conservative result";
+ * - `split`: they are different channels, the other riders spread evenly over the rest.
+ */
+export type Version = "conservative" | "split";
+export const VERSIONS: Version[] = ["conservative", "split"];
 
 const pairs = (xs: number[], ys: number[]): Seat[] =>
   xs.flatMap((x) => ys.map((y) => ({ x, y, side: false })));
@@ -126,8 +136,12 @@ export const BUSES: Record<BusKey, Bus> = {
       { x0: 1.47, x1: 2.76, street: true },
       { x0: 1.47, x1: 2.76, street: false },
     ],
-    // Riders off and on per channel, matching the busiest-channel shares.
-    load: [[{ off: 5, on: 8 }], [{ off: 15, on: 12 }]],
+    // Riders off and on per channel, matching the busiest-channel shares, 75% of 20 off and 60% on:
+    // the rear door the busiest both ways, or, split, the busiest getting off, with the front the busiest getting on.
+    load: {
+      conservative: [[{ off: 5, on: 8 }], [{ off: 15, on: 12 }]],
+      split: [[{ off: 5, on: 12 }], [{ off: 15, on: 8 }]],
+    },
     seed: 7,
   },
   urbino: {
@@ -143,20 +157,40 @@ export const BUSES: Record<BusKey, Bus> = {
     // Riders off and on per channel: one middle-door channel the busiest, with the TCQSM's 25% of each,
     // and the other 15 off and 15 on spread evenly over the other five channels,
     // as the note to the TCQSM's Exhibit 6-58 (3rd ed., p. 6-68) divides boarding riders among the remaining channels.
-    load: [
-      [
-        { off: 3, on: 3 },
-        { off: 3, on: 3 },
+    // Split, the busiest for getting off and for getting on are the middle door's two channels,
+    // the door the conservative version crowds, rather than the front door's, where getting off takes longer:
+    // the one nearer the back for getting off, and the one nearer the front for getting on,
+    // as riders keep to their right, stepping out toward the curb and in toward the street.
+    load: {
+      conservative: [
+        [
+          { off: 3, on: 3 },
+          { off: 3, on: 3 },
+        ],
+        [
+          { off: 5, on: 5 },
+          { off: 3, on: 3 },
+        ],
+        [
+          { off: 3, on: 3 },
+          { off: 3, on: 3 },
+        ],
       ],
-      [
-        { off: 5, on: 5 },
-        { off: 3, on: 3 },
+      split: [
+        [
+          { off: 3, on: 3 },
+          { off: 3, on: 3 },
+        ],
+        [
+          { off: 3, on: 5 },
+          { off: 5, on: 3 },
+        ],
+        [
+          { off: 3, on: 3 },
+          { off: 3, on: 3 },
+        ],
       ],
-      [
-        { off: 3, on: 3 },
-        { off: 3, on: 3 },
-      ],
-    ],
+    },
     seed: 11,
   },
 };
@@ -225,6 +259,7 @@ export interface Track {
 
 export interface Run {
   key: BusKey;
+  version: Version;
   bus: Bus;
   /** When the last rider is through and the doors close, s. */
   dwell: number;
@@ -234,10 +269,10 @@ export interface Run {
 }
 
 /** When each bus's doors close: the busiest channel's riders, off then on, at its rates. */
-export function dwellOf(bus: Bus): number {
+export function dwellOf(bus: Bus, version: Version): number {
   let dwell = 0;
   bus.doors.forEach((d, di) => {
-    for (const load of bus.load[di] ?? []) {
+    for (const load of bus.load[version][di] ?? []) {
       dwell = Math.max(dwell, load.off * (d.front ? ALIGHT_FRONT : ALIGHT) + load.on * BOARD);
     }
   });
@@ -245,11 +280,11 @@ export function dwellOf(bus: Bus): number {
 }
 
 /** The moment both runs end: a few seconds after the slower bus's doors close. */
-export function endOf(buses: Bus[]): number {
-  return Math.max(...buses.map(dwellOf)) + TAIL;
+export function endOf(buses: Bus[], version: Version): number {
+  return Math.max(...buses.map((b) => dwellOf(b, version))) + TAIL;
 }
 
-export function simulate(key: BusKey, end: number): Run {
+export function simulate(key: BusKey, version: Version, end: number): Run {
   const bus = BUSES[key];
   const W = bus.width;
   const L = bus.length;
@@ -259,8 +294,8 @@ export function simulate(key: BusKey, end: number): Run {
   const lanes: Lane[] = [];
   bus.doors.forEach((d, di) => {
     for (let c = 0; c < d.channels; c++) {
-      const load = bus.load[di]?.[c];
-      if (load === undefined) throw new Error(`${key}: no load for door ${di} channel ${c}`);
+      const load = bus.load[version][di]?.[c];
+      if (load === undefined) throw new Error(`${key} ${version}: no load for door ${di} channel ${c}`);
       const laneX = d.channels === 1 ? d.x : d.x + (c - 0.5) * 0.6;
       lanes.push({ door: d, laneX, load, off: [] });
     }
@@ -507,7 +542,7 @@ export function simulate(key: BusKey, end: number): Run {
     }
     record(i);
   }
-  return { key, bus, dwell: dwellOf(bus), end, tracks };
+  return { key, version, bus, dwell: dwellOf(bus, version), end, tracks };
 }
 
 /** How far the bus has pulled forward, m: still until a second after the doors close, then at `ACCEL`. */
