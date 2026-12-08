@@ -85,10 +85,13 @@ function gridSeats(length: number, W: number, frontAxle: number, rearAxle: numbe
 }
 
 const XD40_W = 2.585;
+// Door centers scaled from the curb-side elevation, Rys. 1, in Solaris's 2008 Urbino 12 driver's manual,
+// a drawing without dimensions whose length, wheelbase, and overhangs match the technical data within 11 mm:
+// 1,416 px long, so 8.475 mm/px, with the door frames' centers 131.5, 741, and 1,220.5 px behind the front.
 const URBINO_DOORS: Door[] = [
-  { x: 1.35, w: 1.25, channels: 2, front: true },
-  { x: 5.4, w: 1.25, channels: 2, front: false },
-  { x: 10.1, w: 1.25, channels: 2, front: false },
+  { x: 1.114, w: 1.25, channels: 2, front: true },
+  { x: 6.28, w: 1.25, channels: 2, front: false },
+  { x: 10.344, w: 1.25, channels: 2, front: false },
 ];
 
 export const BUSES: Record<BusKey, Bus> = {
