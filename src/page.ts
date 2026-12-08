@@ -1,7 +1,7 @@
 // The interactive page: both buses at the same stop on a shared clock, and the door channels figure.
 
 import { type Attrs, busFrame, busScene, channelFrame, channelScene, type El, serialize } from "./scene.ts";
-import { BUSES, type BusKey, endOf, type Run, simulate } from "./sim.ts";
+import { BUSES, type BusKey, endOf, type Run, simulate, VERSIONS, type Version } from "./sim.ts";
 
 function need<T extends Element>(root: ParentNode, selector: string, type: { new (): T }): T {
   const found = root.querySelector(selector);
@@ -35,39 +35,66 @@ interface Shown {
 }
 
 const KEYS: BusKey[] = ["xd40", "urbino"];
-const END = endOf(KEYS.map((k) => BUSES[k]), "conservative");
-const shown: Shown[] = KEYS.map((key) => {
-  const run = simulate(key, "conservative", END);
-  const root = need(document, `#bus-${key}`, HTMLElement);
-  const title = need(root, "h2", HTMLElement).textContent ?? key;
-  const scene = busScene(run, `${title}: riders leaving and boarding at a stop`);
-  mount(need(root, ".plan", HTMLElement), scene.svg);
-  return {
-    run,
-    bus: byId(`${key}-bus`),
-    ghost: byId(`${key}-ghost`),
-    leaves: scene.leaves.map((l) => byId(String(l.attrs.id))),
-    riders: scene.riders.map((r) => byId(String(r.attrs.id))),
-    clock: need(root, ".clock", HTMLElement),
-    fill: need(document, `#fill-${key}`, HTMLElement),
-    out: need(document, `#out-${key}`, HTMLElement),
-  };
-});
-const longest = Math.max(...shown.map((s) => s.run.dwell));
+const isVersion = (v: string): v is Version => VERSIONS.some((w) => w === v);
+const runs = new Map<Version, { end: number; runs: Run[] }>();
 
-// A tick on the slowest bus's bar at the moment each faster bus leaves, shown once that moment comes.
-const slowest = shown.find((s) => s.run.dwell === longest);
-const ticks = shown
-  .filter((s) => s !== slowest)
-  .map((s) => {
-    const tick = document.createElement("span");
-    tick.className = "tick";
-    tick.hidden = true;
-    tick.title = `${s.run.bus.name} left at ${s.run.dwell.toFixed(1)} s`;
-    tick.style.left = `${(s.run.dwell / longest) * 100}%`;
-    slowest?.fill.parentElement?.append(tick);
-    return { tick, at: s.run.dwell };
+/** Both buses' runs in a version, simulated the first time it is shown. */
+function runsOf(version: Version): { end: number; runs: Run[] } {
+  const found = runs.get(version);
+  if (found !== undefined) return found;
+  const end = endOf(KEYS.map((k) => BUSES[k]), version);
+  const made = { end, runs: KEYS.map((k) => simulate(k, version, end)) };
+  runs.set(version, made);
+  return made;
+}
+
+// The version shown, its last moment, and its buses, drawn anew when another version is chosen.
+let END = 0;
+let shown: Shown[] = [];
+let longest = 0;
+let ticks: { tick: HTMLElement; at: number }[] = [];
+
+function drawVersion(version: Version): void {
+  const { end, runs } = runsOf(version);
+  END = end;
+  shown = runs.map((run) => {
+    const key = run.key;
+    const root = need(document, `#bus-${key}`, HTMLElement);
+    const title = need(root, "h2", HTMLElement).textContent ?? key;
+    const scene = busScene(run, `${title}: riders leaving and boarding at a stop`);
+    mount(need(root, ".plan", HTMLElement), scene.svg);
+    return {
+      run,
+      bus: byId(`${key}-bus`),
+      ghost: byId(`${key}-ghost`),
+      leaves: scene.leaves.map((l) => byId(String(l.attrs.id))),
+      riders: scene.riders.map((r) => byId(String(r.attrs.id))),
+      clock: need(root, ".clock", HTMLElement),
+      fill: need(document, `#fill-${key}`, HTMLElement),
+      out: need(document, `#out-${key}`, HTMLElement),
+    };
   });
+  longest = Math.max(...shown.map((s) => s.run.dwell));
+
+  // A tick on the slowest bus's bar at the moment each faster bus leaves, shown once that moment comes.
+  for (const { tick } of ticks) tick.remove();
+  const slowest = shown.find((s) => s.run.dwell === longest);
+  ticks = shown
+    .filter((s) => s !== slowest)
+    .map((s) => {
+      const tick = document.createElement("span");
+      tick.className = "tick";
+      tick.hidden = true;
+      tick.title = `${s.run.bus.name} left at ${s.run.dwell.toFixed(1)} s`;
+      tick.style.left = `${(s.run.dwell / longest) * 100}%`;
+      slowest?.fill.parentElement?.append(tick);
+      return { tick, at: s.run.dwell };
+    });
+  scrub.max = String(END);
+  for (const note of document.querySelectorAll<HTMLElement>("[data-version]")) {
+    note.hidden = note.dataset.version !== version;
+  }
+}
 
 let speed = 3;
 let t = 0;
@@ -83,7 +110,6 @@ const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const pauseButton = need(document, "#pause", HTMLButtonElement);
 const scrub = need(document, "#scrub", HTMLInputElement);
 const scrubOut = need(document, "#scrub-out", HTMLOutputElement);
-scrub.max = String(END);
 
 function show(): void {
   for (const s of shown) {
@@ -226,12 +252,33 @@ function channels(): void {
   requestAnimationFrame(tick);
 }
 
-channels();
-if (reduce) {
-  // With reduced motion, nothing moves until asked to: the stop as it ends, to play or drag through.
-  t = END;
-  show();
-} else {
-  autoReplay = true;
-  replay();
+/** Plays the stop from its start, or, with reduced motion, where nothing moves until asked to, shows it as it ends. */
+function restart(): void {
+  stopAutoReplay();
+  if (reduce) {
+    running = false;
+    t = END;
+    show();
+  } else {
+    autoReplay = true;
+    replay();
+  }
 }
+
+// Choosing a version draws it and plays it from its start.
+const choices = [...document.querySelectorAll<HTMLInputElement>('input[name="version"]')];
+const chosen = (): Version => {
+  const value = choices.find((c) => c.checked)?.value ?? "";
+  return isVersion(value) ? value : "conservative";
+};
+for (const choice of choices) {
+  choice.addEventListener("change", () => {
+    drawVersion(chosen());
+    restart();
+  });
+}
+
+channels();
+// The version checked, which a browser may keep from before a reload.
+drawVersion(chosen());
+restart();
