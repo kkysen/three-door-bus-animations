@@ -1,7 +1,8 @@
 // Exports the figures as self-contained animated SVGs, for an `img`, GitHub's Markdown, Squarespace,
 // and the report, whose build downloads them and draws each one's still frame in the PDF:
-//   bus-stop.svg       both buses at the same stop, with their timing bars
-//   door-channels.svg  the door channels figure
+//   bus-stop.svg        both buses at the same stop, with their timing bars, as in the report
+//   bus-stop-split.svg  the same, with the busiest channels for getting off and for getting on split
+//   door-channels.svg   the door channels figure
 // Usage: bun scripts/svg.ts [outdir]
 
 import { mkdir } from "node:fs/promises";
@@ -22,7 +23,7 @@ import {
   serialize,
   text,
 } from "../src/scene.ts";
-import { ALIGHT, BUSES, type BusKey, DT, endOf, type Run, simulate } from "../src/sim.ts";
+import { ALIGHT, BUSES, type BusKey, DT, endOf, type Run, simulate, VERSIONS, type Version } from "../src/sim.ts";
 import { fontStyle } from "./font.ts";
 import { animate, type Clock, num, unwrap } from "./smil.ts";
 
@@ -30,8 +31,12 @@ import { animate, type Clock, num, unwrap } from "./smil.ts";
 export const SPEED = 3;
 /** Seconds the last frame holds before the animation starts over. */
 export const PAUSE = 3;
-/** The still frame, s: the Urbino pulling away, its outline labeled, while the Xcelsior still loads. */
-export const STILL = 21.5;
+/**
+ * The still frame, s, this long after the faster bus's doors close:
+ * the Urbino pulling away, its outline labeled, while the Xcelsior still loads,
+ * at 21.5 s as in the report, and at 18.0 s split.
+ */
+const STILL_AFTER = 4;
 /** How much faster than life the channels figure plays, as on the page. */
 const CHANNEL_SPEED = 2;
 const CHANNEL_STILL = 0.6;
@@ -130,12 +135,12 @@ function animateRider(rider: El, clock: Clock, states: RiderState[], still: Ride
   animate(rider, clock, { tag: "animate", attributeName: "opacity", series: states.map((s) => [s.opacity]), tol: 0.03, digits: 2 });
 }
 
-/** One bus plan, animated over `times` (s of the simulation) and set to its still frame. */
-function busPlan(run: Run, simTimes: number[], clock: Clock, layout: Layout): El {
+/** One bus plan, animated over `times` (s of the simulation) and set to its still frame, `stillAt` s. */
+function busPlan(run: Run, simTimes: number[], clock: Clock, layout: Layout, stillAt: number): El {
   const scene = busScene(run, `${run.bus.name}: riders leaving and boarding at a stop`);
   sizePlanLabels(scene.svg, layout.plan);
   const states = simTimes.map((t) => busState(run, t));
-  const still = busState(run, STILL);
+  const still = busState(run, stillAt);
   scene.bus.attrs.transform = `translate(${num(still.busX)} 0)`;
   animate(scene.bus, clock, {
     tag: "animateTransform",
@@ -239,10 +244,21 @@ async function finish(svg: El): Promise<string> {
   return `${serialize(svg)}\n`;
 }
 
-export async function busStopSvg(layout: Layout = FIGURE): Promise<string> {
-  const end = endOf(KEYS.map((k) => BUSES[k]), "conservative");
-  const runs = KEYS.map((k) => simulate(k, "conservative", end));
+/** Each version's bus stop files' name, before the extension: the report's keeps the name it had alone. */
+export const BUS_STOP_NAME: Record<Version, string> = { conservative: "bus-stop", split: "bus-stop-split" };
+
+/** What the bus stop SVG of each version says it shows. */
+const BUS_STOP_LABEL: Record<Version, string> = {
+  conservative: "A two-door and a three-door bus at the same stop of 20 riders off and 20 on",
+  split:
+    "A two-door and a three-door bus at the same stop of 20 riders off and 20 on, the busiest channel for getting off not the busiest for getting on",
+};
+
+export async function busStopSvg(version: Version, layout: Layout = FIGURE): Promise<string> {
+  const end = endOf(KEYS.map((k) => BUSES[k]), version);
+  const runs = KEYS.map((k) => simulate(k, version, end));
   const longest = Math.max(...runs.map((r) => r.dwell));
+  const stillAt = Math.min(...runs.map((r) => r.dwell)) + STILL_AFTER;
   const steps = Math.round(end / DT);
   const simTimes = Array.from({ length: steps + 1 }, (_, k) => k * DT);
   const clock: Clock = { times: simTimes.map((t) => t / SPEED), dur: end / SPEED + PAUSE };
@@ -258,12 +274,12 @@ export async function busStopSvg(layout: Layout = FIGURE): Promise<string> {
   const axisRow = layout.axis + 17;
   const legendRow = layout.small + 19;
   const height = barsTop + 2 * barRow + axisRow + legendRow;
-  const svg = root(W, height, "A two-door and a three-door bus at the same stop of 20 riders off and 20 on");
+  const svg = root(W, height, BUS_STOP_LABEL[version]);
 
   runs.forEach((run, i) => {
     const top = i * (TITLE + H + GAP);
     title(svg, 0, top + layout.titleBaseline, run.bus.name, run.bus.detail, layout.title);
-    svg.children.push(place(busPlan(run, simTimes, clock, layout), 0, top + TITLE, `plan-${run.key}`));
+    svg.children.push(place(busPlan(run, simTimes, clock, layout, stillAt), 0, top + TITLE, `plan-${run.key}`));
   });
 
   // The timing bars: each bus's time at the stop, on one scale, ticked at the moment the faster bus leaves.
@@ -288,7 +304,7 @@ export async function busStopSvg(layout: Layout = FIGURE): Promise<string> {
       {
         x: num(x0),
         y,
-        width: num(scale(Math.min(STILL, run.dwell))),
+        width: num(scale(Math.min(stillAt, run.dwell))),
         height: 14,
         rx: 2,
         fill: run === slowest ? COLORS.navy : COLORS.blue,
@@ -308,7 +324,7 @@ export async function busStopSvg(layout: Layout = FIGURE): Promise<string> {
       "font-size": layout.small,
       "font-weight": 600,
       fill: COLORS.fg,
-      opacity: STILL >= run.dwell ? 1 : 0,
+      opacity: stillAt >= run.dwell ? 1 : 0,
     });
     animate(done, clock, {
       tag: "animate",
@@ -332,7 +348,7 @@ export async function busStopSvg(layout: Layout = FIGURE): Promise<string> {
           stroke: "#ffffff",
           "stroke-width": 1.5,
           "paint-order": "stroke",
-          opacity: STILL >= run.dwell ? 1 : 0,
+          opacity: stillAt >= run.dwell ? 1 : 0,
         },
         svg,
       );
@@ -390,9 +406,9 @@ if (import.meta.main) {
   const outdir = process.argv[2] ?? "dist";
   await mkdir(outdir, { recursive: true });
   for (const [name, make] of [
-    ["bus-stop.svg", busStopSvg],
-    ["door-channels.svg", doorChannelsSvg],
-  ] as const) {
+    ...VERSIONS.map((v) => [`${BUS_STOP_NAME[v]}.svg`, () => busStopSvg(v)] as const),
+    ["door-channels.svg", doorChannelsSvg] as const,
+  ]) {
     const svg = await make();
     await Bun.write(join(outdir, name), svg);
     console.log(`${name}: ${(svg.length / 1024).toFixed(1)} KiB`);

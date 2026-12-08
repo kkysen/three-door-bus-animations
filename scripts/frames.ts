@@ -9,13 +9,21 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { COLORS } from "../src/scene.ts";
+import type { Version } from "../src/sim.ts";
 import { fontDir, YALDEVI, yaldevi } from "./font.ts";
 import { busStopSvg, CARD as CARD_LAYOUT } from "./svg.ts";
 
 /** The card's size, in CSS px; a frame is this times its scale. */
 export const CARD = { width: 540, height: 675 };
 
+/** The line under the card's title, saying what each version shows. */
+const SUBTITLE: Record<Version, string> = {
+  conservative: "The same stop, 20 riders off and 20 on, shown at 3× speed.",
+  split: "The same stop, 20 riders off and 20 on, the busiest channel for getting off not the busiest for getting on, shown at 3× speed.",
+};
+
 export interface FrameOptions {
+  version: Version;
   /** Where to write the card's page while drawing it; deleted after. */
   scratch: string;
   fps: number;
@@ -35,8 +43,8 @@ export function loopSeconds(svg: string): number {
 
 /** Draws every frame of one loop, returning how many. */
 export async function renderFrames(options: FrameOptions): Promise<number> {
-  const { scratch, fps, scale, frame } = options;
-  const svg = await busStopSvg(CARD_LAYOUT);
+  const { version, scratch, fps, scale, frame } = options;
+  const svg = await busStopSvg(version, CARD_LAYOUT);
   const seconds = loopSeconds(svg);
   // The title, set in the whole of Yaldevi, which the page loads from where the build keeps it.
   await yaldevi();
@@ -51,7 +59,7 @@ p { margin: 0; font: 400 16px/1.3 ${YALDEVI.name}Title, sans-serif; color: ${COL
 svg { display: block; width: 100%; height: auto; }
 </style>
 <h1>A third door speeds up a bus stop</h1>
-<p>The same stop, 20 riders off and 20 on, shown at 3× speed.</p>
+<p>${SUBTITLE[version]}</p>
 ${svg}`;
   const page = resolve(scratch);
   await mkdir(dirname(page), { recursive: true });

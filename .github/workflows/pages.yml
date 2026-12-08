@@ -1,4 +1,5 @@
-# Builds the page, the animated SVGs, the video, and the GIF, and deploys them to GitHub Pages.
+# Builds the page, the animated SVGs, and the videos and the GIFs of both versions of the bus stop,
+# and deploys them to GitHub Pages.
 name: Pages
 
 on:
