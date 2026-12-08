@@ -55,6 +55,20 @@ const shown: Shown[] = KEYS.map((key) => {
 });
 const longest = Math.max(...shown.map((s) => s.run.dwell));
 
+// A tick on the slowest bus's bar at the moment each faster bus leaves, shown once that moment comes.
+const slowest = shown.find((s) => s.run.dwell === longest);
+const ticks = shown
+  .filter((s) => s !== slowest)
+  .map((s) => {
+    const tick = document.createElement("span");
+    tick.className = "tick";
+    tick.hidden = true;
+    tick.title = `${s.run.bus.name} left at ${s.run.dwell.toFixed(1)} s`;
+    tick.style.left = `${(s.run.dwell / longest) * 100}%`;
+    slowest?.fill.parentElement?.append(tick);
+    return { tick, at: s.run.dwell };
+  });
+
 let speed = 3;
 let t = 0;
 let last: number | null = null;
@@ -75,6 +89,7 @@ function show(): void {
     s.fill.style.width = `${(upTo / longest) * 100}%`;
     s.out.textContent = `${upTo.toFixed(1)} s`;
   }
+  for (const { tick, at } of ticks) tick.hidden = t < at;
 }
 
 function frame(now: number): void {

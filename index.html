@@ -65,8 +65,11 @@
   }
   .bars { display: grid; gap: 8px; border-top: 1px solid var(--rule); padding-top: 16px; }
   .bar { display: grid; grid-template-columns: 9rem 1fr 4.5rem; gap: 12px; align-items: center; font-size: 0.95rem; }
-  .bar .track { height: 14px; background: var(--body); border-radius: 2px; overflow: hidden; }
-  .bar .fill { height: 100%; width: 0; background: var(--navy); }
+  .bar .track { position: relative; height: 14px; background: var(--body); border-radius: 2px; }
+  .bar .fill { height: 100%; width: 0; background: var(--navy); border-radius: 2px; }
+  /* On the slower bus's bar, where the faster bus left. */
+  .bar .tick { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--blue); box-shadow: 0 0 0 1.5px var(--bg); }
+  .bar .tick[hidden] { display: none; }
   .bar:last-child .fill { background: var(--blue); }
   .bar output { font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; }
   .notes { font-size: 0.85rem; color: var(--muted); line-height: 1.5; border-top: 1px solid var(--rule); padding-top: 12px; }
