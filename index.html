@@ -61,10 +61,12 @@
   svg { display: block; width: 100%; height: auto; }
   @media (max-width: 600px) {
     h1 { font-size: 1.4rem; }
-    .bar { grid-template-columns: 4.5rem 1fr 3.5rem; }
   }
   .bars { display: grid; gap: 8px; border-top: 1px solid var(--rule); padding-top: 16px; }
   .bar { display: grid; grid-template-columns: 9rem 1fr 4.5rem; gap: 12px; align-items: center; font-size: 0.95rem; }
+  @media (max-width: 600px) {
+    .bar { grid-template-columns: 4.5rem 1fr 3.5rem; }
+  }
   .bar .track { position: relative; height: 14px; background: var(--body); border-radius: 2px; }
   .bar .fill { height: 100%; width: 0; background: var(--navy); border-radius: 2px; }
   /* On the slower bus's bar, where the faster bus left. */
