@@ -279,12 +279,16 @@ export function simulate(key: BusKey, end: number): Run {
   for (let x = 2.4; x < L - 1.0; x += 0.5) freeStanding.push({ x, y: aisle });
   const standingLeft = shuffle(freeStanding, rand);
 
-  // The sidewalk queue for a channel: three abreast at a single-channel door, two at each channel of a double one.
+  // The sidewalk queue for a channel: three abreast at a single-channel door,
+  // and two at each channel of a double one, its first column nearest the door's middle,
+  // so the two channels' queues stand four abreast, shoulder to shoulder, rather than through each other.
   const queueSpot = (lane: Lane, k: number): Point => {
-    const cols = lane.door.channels === 1 ? 3 : 2;
-    const row = Math.floor(k / cols);
-    const col = k % cols;
-    return { x: lane.laneX + (col - (cols - 1) / 2) * 0.46, y: W + 1.0 + row * 0.5 };
+    const d = lane.door;
+    if (d.channels === 1) {
+      return { x: lane.laneX + ((k % 3) - 1) * 0.46, y: W + 1.0 + Math.floor(k / 3) * 0.5 };
+    }
+    const side = Math.sign(lane.laneX - d.x);
+    return { x: d.x + side * (0.23 + (k % 2) * 0.46), y: W + 1.0 + Math.floor(k / 2) * 0.5 };
   };
 
   const riders: Rider[] = [];
