@@ -17,6 +17,7 @@ import {
   type El,
   el,
   FONT,
+  PLAN_LABEL,
   type RiderState,
   serialize,
   text,
@@ -36,6 +37,63 @@ const CHANNEL_SPEED = 2;
 const CHANNEL_STILL = 0.6;
 
 const KEYS: BusKey[] = ["xd40", "urbino"];
+
+/** The bus stop figure's text sizes and the rows they set, in SVG units of the plans' 675 across. */
+export interface Layout {
+  /** A bus's title over its plan, its baseline from the top of its row, and the row's height to the plan. */
+  title: number;
+  titleBaseline: number;
+  titleRow: number;
+  /** Between the first plan and the second's title, and between the second plan and the timing bars. */
+  gap: number;
+  /** The timing bars' labels and times, and the legend. */
+  small: number;
+  /** The seconds under the timing bars. */
+  axis: number;
+  /** A bus plan's own labels: the sidewalk's, the stop's, and the scale bar's. */
+  plan: number;
+  /** From one timing bar to the next. */
+  barRow: number;
+  /** From one legend entry to the next. */
+  legendStep: number;
+}
+
+/** As the SVG draws it, for a page or the report, where it is drawn wide enough to read at these sizes. */
+export const FIGURE: Layout = {
+  title: 18,
+  titleBaseline: 20,
+  titleRow: 30,
+  gap: 24,
+  small: 15,
+  axis: 13,
+  plan: 15,
+  barRow: 28,
+  legendStep: 130,
+};
+
+/**
+ * As the video and the GIF draw it, in a card 540 CSS px wide, which a phone shows about 390 px wide,
+ * so the figure, 480 CSS px of it, about 0.51 px a unit:
+ * its small text set 22 units reads 11.3 px there, rather than the 6.7 to 7.7 px of the figure's 13 and 15,
+ * with the rows around it tightened so the card still fits its 4:5.
+ */
+export const CARD: Layout = {
+  title: 26,
+  titleBaseline: 25,
+  titleRow: 34,
+  gap: 14,
+  small: 22,
+  axis: 22,
+  plan: 22,
+  barRow: 32,
+  legendStep: 190,
+};
+
+/** Sets the size of every one of a bus plan's own labels in `e`. */
+function sizePlanLabels(e: El, size: number): void {
+  if (e.attrs.class === PLAN_LABEL) e.attrs["font-size"] = size;
+  for (const c of e.children) if (typeof c !== "string") sizePlanLabels(c, size);
+}
 
 /** Every piece of text in `e`, to cut the font down to. */
 function texts(e: El): string {
@@ -73,8 +131,9 @@ function animateRider(rider: El, clock: Clock, states: RiderState[], still: Ride
 }
 
 /** One bus plan, animated over `times` (s of the simulation) and set to its still frame. */
-function busPlan(run: Run, simTimes: number[], clock: Clock): El {
+function busPlan(run: Run, simTimes: number[], clock: Clock, layout: Layout): El {
   const scene = busScene(run, `${run.bus.name}: riders leaving and boarding at a stop`);
+  sizePlanLabels(scene.svg, layout.plan);
   const states = simTimes.map((t) => busState(run, t));
   const still = busState(run, STILL);
   scene.bus.attrs.transform = `translate(${num(still.busX)} 0)`;
@@ -153,22 +212,23 @@ function root(width: number, height: number, label: string): El {
 }
 
 /** A title: the bus's name, then a detail in a lighter color. */
-function title(parent: El, x: number, y: number, name: string, detail: string): void {
-  const t = el("text", { x, y, "font-family": FONT, "font-size": 18, fill: COLORS.fg }, parent);
+function title(parent: El, x: number, y: number, name: string, detail: string, size: number): void {
+  const t = el("text", { x, y, "font-family": FONT, "font-size": size, fill: COLORS.fg }, parent);
   el("tspan", { "font-weight": 600 }, t).children.push(name);
   el("tspan", { fill: COLORS.muted }, t).children.push(` · ${detail}`);
 }
 
 /** The legend: what each rider's color means. */
-function legend(parent: El, y: number): void {
+function legend(parent: El, y: number, layout: Layout): void {
+  const size = layout.small;
   let x = 0;
   for (const [color, label] of [
     [COLORS.alight, "Getting off"],
     [COLORS.board, "Getting on"],
   ] as const) {
-    el("circle", { cx: x + 6, cy: y - 5, r: 6, fill: color }, parent);
-    text(parent, label, { x: x + 18, y, "font-size": 15, fill: COLORS.muted });
-    x += 130;
+    el("circle", { cx: num(x + size * 0.4), cy: num(y - size / 3), r: num(size * 0.4), fill: color }, parent);
+    text(parent, label, { x: num(x + size * 1.2), y, "font-size": size, fill: COLORS.muted });
+    x += layout.legendStep;
   }
 }
 
@@ -179,7 +239,7 @@ async function finish(svg: El): Promise<string> {
   return `${serialize(svg)}\n`;
 }
 
-export async function busStopSvg(): Promise<string> {
+export async function busStopSvg(layout: Layout = FIGURE): Promise<string> {
   const end = endOf(KEYS.map((k) => BUSES[k]));
   const runs = KEYS.map((k) => simulate(k, end));
   const longest = Math.max(...runs.map((r) => r.dwell));
@@ -189,37 +249,44 @@ export async function busStopSvg(): Promise<string> {
 
   const W = BUS_VIEW.width;
   const H = BUS_VIEW.height;
-  const TITLE = 30; // from the top of a title row to its plan
-  const GAP = 24; // between a plan and the next row
-  const barRow = 28;
-  const barsTop = 2 * (TITLE + H) + GAP + 8;
-  const height = barsTop + 2 * barRow + 30 + 34;
+  const TITLE = layout.titleRow;
+  const GAP = layout.gap;
+  const barRow = layout.barRow;
+  // Room above the bars for their labels' tops.
+  const barsTop = 2 * (TITLE + H) + GAP + layout.small - 7;
+  // Under the bars, the seconds, then the legend.
+  const axisRow = layout.axis + 17;
+  const legendRow = layout.small + 19;
+  const height = barsTop + 2 * barRow + axisRow + legendRow;
   const svg = root(W, height, "A two-door and a three-door bus at the same stop of 20 riders off and 20 on");
 
   runs.forEach((run, i) => {
     const top = i * (TITLE + H + GAP);
-    title(svg, 0, top + 20, run.bus.name, run.bus.detail);
-    svg.children.push(place(busPlan(run, simTimes, clock), 0, top + TITLE, `plan-${run.key}`));
+    title(svg, 0, top + layout.titleBaseline, run.bus.name, run.bus.detail, layout.title);
+    svg.children.push(place(busPlan(run, simTimes, clock, layout), 0, top + TITLE, `plan-${run.key}`));
   });
 
   // The timing bars: each bus's time at the stop, on one scale, ticked at the moment the faster bus leaves.
-  const x0 = 76;
-  const x1 = W - 64;
+  // Room for the labels before the bars and the times after them, as wide as their text.
+  const x0 = (76 * layout.small) / 15;
+  const x1 = W - (64 * layout.small) / 15;
+  // The labels' and times' baseline, centering them on a bar 14 high.
+  const barText = 7 + (layout.small * 4) / 15;
   const scale = (s: number): number => ((x1 - x0) * s) / longest;
   const slowest = runs.find((r) => r.dwell === longest);
   runs.forEach((run, i) => {
     const y = barsTop + i * barRow;
     text(svg, run.bus.doors.length === 2 ? "2 doors" : `${run.bus.doors.length} doors`, {
       x: 0,
-      y: y + 11,
-      "font-size": 15,
+      y: num(y + barText),
+      "font-size": layout.small,
       fill: COLORS.fg,
     });
-    el("rect", { x: x0, y, width: num(x1 - x0), height: 14, rx: 2, fill: COLORS.body }, svg);
+    el("rect", { x: num(x0), y, width: num(x1 - x0), height: 14, rx: 2, fill: COLORS.body }, svg);
     const fill = el(
       "rect",
       {
-        x: x0,
+        x: num(x0),
         y,
         width: num(scale(Math.min(STILL, run.dwell))),
         height: 14,
@@ -236,9 +303,9 @@ export async function busStopSvg(): Promise<string> {
     });
     const done = text(svg, `${num(run.dwell)} s`, {
       x: W,
-      y: y + 11,
+      y: num(y + barText),
       "text-anchor": "end",
-      "font-size": 15,
+      "font-size": layout.small,
       "font-weight": 600,
       fill: COLORS.fg,
       opacity: STILL >= run.dwell ? 1 : 0,
@@ -284,13 +351,13 @@ export async function busStopSvg(): Promise<string> {
     el("line", { x1: num(x), x2: num(x), y1: axisY - 4, y2: axisY, stroke: COLORS.muted, "stroke-width": 1 }, svg);
     text(svg, s === 0 ? "0 s" : String(s), {
       x: num(x),
-      y: axisY + 15,
+      y: axisY + 2 + layout.axis,
       "text-anchor": s === 0 ? "start" : "middle",
-      "font-size": 13,
+      "font-size": layout.axis,
       fill: COLORS.muted,
     });
   }
-  legend(svg, height - 8);
+  legend(svg, height - 8, layout);
   return finish(svg);
 }
 

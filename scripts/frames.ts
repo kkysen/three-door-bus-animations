@@ -1,7 +1,8 @@
 // The bus stop SVG as a sequence of frames, for the video and the GIF:
 // a 540 by 675 CSS px card, the 4:5 portrait most feeds show whole, with a title over the figure,
 // and one loop of the animation, the last frame held as the SVG holds it.
-// Each frame is the SVG seeked to its moment in Chromium, so every frame shows exactly what the SVG does.
+// The figure is the bus stop SVG laid out for the card, its text larger to read on a phone,
+// and each frame is it seeked to its moment in Chromium, so every frame shows exactly what the SVG does.
 
 import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -9,13 +10,12 @@ import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { COLORS } from "../src/scene.ts";
 import { fontDir, YALDEVI, yaldevi } from "./font.ts";
+import { busStopSvg, CARD as CARD_LAYOUT } from "./svg.ts";
 
 /** The card's size, in CSS px; a frame is this times its scale. */
 export const CARD = { width: 540, height: 675 };
 
 export interface FrameOptions {
-  /** The bus stop SVG to draw. */
-  svg: string;
   /** Where to write the card's page while drawing it; deleted after. */
   scratch: string;
   fps: number;
@@ -35,7 +35,8 @@ export function loopSeconds(svg: string): number {
 
 /** Draws every frame of one loop, returning how many. */
 export async function renderFrames(options: FrameOptions): Promise<number> {
-  const { svg, scratch, fps, scale, frame } = options;
+  const { scratch, fps, scale, frame } = options;
+  const svg = await busStopSvg(CARD_LAYOUT);
   const seconds = loopSeconds(svg);
   // The title, set in the whole of Yaldevi, which the page loads from where the build keeps it.
   await yaldevi();
@@ -46,7 +47,7 @@ export async function renderFrames(options: FrameOptions): Promise<number> {
 html, body { margin: 0; width: ${CARD.width}px; height: ${CARD.height}px; background: #ffffff; overflow: hidden; }
 body { display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 0 30px; box-sizing: border-box; }
 h1 { margin: 0; font: 700 26px/1.15 ${YALDEVI.name}Title, sans-serif; color: ${COLORS.navy}; }
-p { margin: 0; font: 400 15px/1.3 ${YALDEVI.name}Title, sans-serif; color: ${COLORS.muted}; }
+p { margin: 0; font: 400 16px/1.3 ${YALDEVI.name}Title, sans-serif; color: ${COLORS.muted}; }
 svg { display: block; width: 100%; height: auto; }
 </style>
 <h1>A third door speeds up a bus stop</h1>

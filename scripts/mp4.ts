@@ -1,12 +1,12 @@
 // Renders the bus stop SVG as an MP4 for social media: 1080 by 1350, at 30 frames a second.
-// Usage: bun scripts/mp4.ts [bus-stop.svg] [out.mp4]
+// Usage: bun scripts/mp4.ts [out.mp4]
 
 import { CARD, ffmpegFromFrames, renderFrames } from "./frames.ts";
 
 const FPS = 30;
 const SCALE = 2;
 
-const [svgPath = "dist/bus-stop.svg", out = "dist/bus-stop.mp4"] = process.argv.slice(2);
+const [out = "dist/bus-stop.mp4"] = process.argv.slice(2);
 const ffmpeg = ffmpegFromFrames(FPS, [
   "-c:v",
   "libx264",
@@ -21,7 +21,6 @@ const ffmpeg = ffmpegFromFrames(FPS, [
   out,
 ]);
 const frames = await renderFrames({
-  svg: await Bun.file(svgPath).text(),
   scratch: `${out}.html`,
   fps: FPS,
   scale: SCALE,

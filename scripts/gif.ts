@@ -4,7 +4,7 @@
 // at 15 frames a second, smooth enough for riders walking at 3× speed,
 // in 64 colors chosen over the whole loop: the figure's flat colors and its text's edges need no more,
 // and without dithering, the flat colors stay flat, which keeps them clean and the file small.
-// Usage: bun scripts/gif.ts [bus-stop.svg] [out.gif]
+// Usage: bun scripts/gif.ts [out.gif]
 
 import { ffmpegFromFrames, renderFrames } from "./frames.ts";
 
@@ -12,7 +12,7 @@ const FPS = 15;
 const SCALE = 1.5;
 const COLORS = 64;
 
-const [svgPath = "dist/bus-stop.svg", out = "dist/bus-stop.gif"] = process.argv.slice(2);
+const [out = "dist/bus-stop.gif"] = process.argv.slice(2);
 const ffmpeg = ffmpegFromFrames(FPS, [
   "-vf",
   `split[a][b];[a]palettegen=max_colors=${COLORS}:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle`,
@@ -22,7 +22,6 @@ const ffmpeg = ffmpegFromFrames(FPS, [
   out,
 ]);
 const frames = await renderFrames({
-  svg: await Bun.file(svgPath).text(),
   scratch: `${out}.html`,
   fps: FPS,
   scale: SCALE,
