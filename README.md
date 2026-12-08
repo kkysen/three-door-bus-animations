@@ -4,21 +4,25 @@ Animations of how a third door speeds up a bus stop:
 the same stop, 20 riders off and 20 on,
 at a two-door New Flyer Xcelsior 40 ft and a three-door Solaris Urbino 12,
 timed by the TCQSM's rates for all-door boarding with fares paid off the bus.
+It comes in two versions:
+as in the report, where one channel is the busiest both for getting off and for getting on,
+and split, where those are different channels.
 
 One simulation, `src/sim.ts`, and one drawing of it, `src/scene.ts`,
 make all of these, so they cannot drift apart:
 
-- `index.html`: the interactive page, with a time slider;
+- `index.html`: the interactive page, with a switch between the versions and a time slider;
   `bun run build` writes it, its script inlined, to `dist/index.html`.
-- `bus-stop.svg` and `door-channels.svg`: self-contained animated SVGs,
-  for an `img`, GitHub's Markdown, and Squarespace;
+- `bus-stop.svg`, `bus-stop-split.svg`, and `door-channels.svg`: self-contained animated SVGs,
+  for an `img`, GitHub's Markdown, and Squarespace,
+  the bus stop's in both versions;
   `bun run svg [outdir]` writes them, to `dist/` by default.
   What draws when animation is ignored, as `typst` does, is the still frame for a PDF.
-- `bus-stop.mp4`: the bus stop as a 1080 by 1350 video for social media,
-  its text set larger than the SVG's to read on a phone;
-  `bun run mp4 [out.mp4]` renders it with Playwright and `ffmpeg`.
-- `bus-stop.gif`: the same frames as an 810 by 1,013 GIF, which Google Docs plays;
-  `bun run gif [out.gif]` renders it.
+- `bus-stop.mp4` and `bus-stop-split.mp4`: the bus stop as 1080 by 1350 videos for social media,
+  their text set larger than the SVG's to read on a phone;
+  `bun run mp4 [outdir]` renders them with Playwright and `ffmpeg`, to `dist/` by default.
+- `bus-stop.gif` and `bus-stop-split.gif`: the same frames as 810 by 1,013 GIFs, which Google Docs plays;
+  `bun run gif [outdir]` renders them.
 
 A push to `main` builds all of them and deploys them to GitHub Pages.
 None of them is committed.
