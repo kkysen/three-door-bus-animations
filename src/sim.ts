@@ -348,9 +348,13 @@ export function simulate(key: BusKey, end: number): Run {
           (Math.sign(q.home.x - lane.laneX) || 1) === dir &&
           q.start < p.start,
       ).length;
+      const spot = lane.laneX + dir * 0.5 * (ahead + 1);
+      // Until the line in the aisle has moved up past them, riders stay where they are,
+      // rather than walk away from the door to the end of it.
+      if (dir * (spot - p.home.x) > 0 && p.x === p.home.x && p.y === p.home.y) return [];
       return [
         { x: p.x, y: aisle },
-        { x: lane.laneX + dir * 0.5 * (ahead + 1), y: aisle },
+        { x: spot, y: aisle },
       ];
     }
     const ahead = riders.filter((q) => q.lane === lane && q.kind === "on" && q.phase === "wait" && q.k < p.k).length;
