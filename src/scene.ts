@@ -2,7 +2,17 @@
 // plus the attributes that change from moment to moment, so the page sets them on the DOM
 // and the SVG exporter turns them into animations.
 
-import { channelPose, DOORS, LANES, POOL, VIEW_H as CH_H, VIEW_W as CH_W, WALL } from "./channels.ts";
+import {
+  channelPose,
+  DOORS,
+  LANES,
+  POOL,
+  rateLabel,
+  VIEW_H as CH_H,
+  VIEW_W as CH_W,
+  WALK_END,
+  WALL,
+} from "./channels.ts";
 import { type Bus, type Door, doorsShutAt, driveAt, poseAt, type Run } from "./sim.ts";
 
 export const PX = 50; // SVG units per meter
@@ -358,7 +368,7 @@ export function channelScene(): ChannelScene {
           x1: m(d.x + lx),
           x2: m(d.x + lx),
           y1: m(0.65),
-          y2: m(CH_H - 0.25),
+          y2: m(WALK_END),
           stroke: COLORS.blue,
           "stroke-width": 1.5,
           "stroke-dasharray": "5 5",
@@ -382,6 +392,7 @@ export function channelScene(): ChannelScene {
     }
     label(d.x + d.w / 2 + 0.2, WALL + 0.32, d.width, { "text-anchor": "start", "font-size": 12, fill: COLORS.muted });
     label(d.x, 0.4, d.title, { "font-weight": 600, fill: COLORS.navy, "font-size": 14 });
+    label(d.x, CH_H - 0.3, rateLabel(d), { "font-weight": 600, "font-size": 14 });
   }
   el("rect", { x: m(from), y: m(WALL - 0.06), width: m(CH_W - from), height: m(0.12), fill: COLORS.navy }, svg);
   label(0.25, WALL - 0.2, "Bus", { "text-anchor": "start", "font-size": 11, fill: COLORS.muted });

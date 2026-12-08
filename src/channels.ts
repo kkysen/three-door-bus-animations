@@ -4,7 +4,9 @@
 import { ALIGHT, WALK } from "./sim.ts";
 
 export const VIEW_W = 13.2;
-export const VIEW_H = 3.8;
+export const VIEW_H = 4.4;
+// Riders walk out of sight here, above each door's rate.
+export const WALK_END = 3.6;
 export const WALL = 1.5; // where the bus's side wall is, m from the top
 export const POOL = 12; // riders drawn per channel
 export const QUEUE_GAP = 0.5; // m between riders queued for a channel
@@ -69,5 +71,16 @@ export function channelPose(lane: ChannelLane, j: number, t: number): ChannelPos
   const n0 = Math.floor(tl / ALIGHT) - 4;
   const due = (n0 + j) * ALIGHT;
   const y = lane.doorY + lane.sign * (tl < due ? -(QUEUE_GAP * (due - tl)) / ALIGHT : WALK * (tl - due));
-  return { y, visible: !(y < 0.75 || y > VIEW_H - 0.2) };
+  return { y, visible: !(y < 0.75 || y > WALK_END) };
+}
+
+/** Riders a minute through one channel, one every `ALIGHT` seconds. */
+export const PER_CHANNEL = 60 / ALIGHT;
+
+/** What a door moves in a minute: its channels' riders, off and on counted apart when it moves both ways. */
+export function rateLabel(d: ChannelDoor): string {
+  const on = d.inbound.filter((i) => i).length;
+  const off = d.inbound.length - on;
+  const n = (k: number): number => Math.round(k * PER_CHANNEL);
+  return on > 0 && off > 0 ? `${n(off)} off + ${n(on)} on a minute` : `${n(off + on)} riders a minute`;
 }
