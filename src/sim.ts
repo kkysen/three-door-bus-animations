@@ -319,14 +319,21 @@ export function simulate(key: BusKey, end: number): Run {
       add("off", lane, 0, { x: p.x, y: p.y }, { x: p.x, y: p.y }, t);
       t += lane.door.front ? ALIGHT_FRONT : ALIGHT;
     }
+    // Riders getting on take the free seats nearest their channel, then the standing room nearest it,
+    // rather than walk the length of the bus through everyone else;
+    // the first aboard walks farthest, so none has to pass another still finding a place.
+    const near = (a: Point, b: Point): number => Math.abs(a.x - lane.laneX) - Math.abs(b.x - lane.laneX);
+    const dests: Point[] = [];
     for (let k = 0; k < lane.load.on; k++) {
-      const dest = freeSeats.length
-        ? (freeSeats.splice(Math.floor(rand() * freeSeats.length), 1)[0] as Point)
-        : standingLeft.pop();
+      const from = freeSeats.length > 0 ? freeSeats : standingLeft;
+      const dest = from.sort(near).shift();
       if (dest === undefined) throw new Error(`${key}: nowhere left to sit or stand`);
+      dests.unshift(dest);
+    }
+    dests.forEach((dest, k) => {
       add("on", lane, k, queueSpot(lane, k), dest, t);
       t += BOARD;
-    }
+    });
   }
   for (const p of riders) {
     p.away = { dx: p.kind === "off" ? 0.5 + rand() * 0.6 : 0, dy: 1.6 + rand() * 0.5 };
