@@ -65,7 +65,7 @@ export type BusKey = "xd40" | "urbino";
 /**
  * Which channels riders crowd, by the TCQSM's Exhibit 6-58 (3rd ed., p. 6-68),
  * where the busiest channel takes 60% of riders on and 75% off with 2 channels, and 25% of each with 6:
- * - `conservative`, as the report has it: the busiest channel for getting on is also the busiest for getting off,
+ * - `conservative`: the busiest channel for getting on is also the busiest for getting off,
  *   which, the TCQSM says, "produces a conservative result";
  * - `split`: they are different channels, the other riders spread evenly over the rest.
  */
