@@ -9,6 +9,7 @@ export const ALIGHT = 1.75; // s per rider per channel, alighting at a rear door
 export const ALIGHT_FRONT = 2.5; // s per rider, alighting at the front door
 export const ACCEL = 1.2; // m/s², pulling away
 export const PULL_DELAY = 1; // s from the doors closing to the bus moving
+export const DOOR_CLOSE = 0.8; // s for a door's leaves to slide shut
 export const DT = 0.05; // simulation step, s
 export const TAIL = 6; // s simulated after the slower bus's doors close
 
@@ -446,6 +447,17 @@ export function driveAt(run: Run, t: number): number {
 
 export function doorsClosedAt(run: Run, t: number): boolean {
   return t >= run.dwell;
+}
+
+/** Smoothstep: starts and ends at rest. */
+export const ease = (u: number): number => {
+  const c = Math.min(1, Math.max(0, u));
+  return c * c * (3 - 2 * c);
+};
+
+/** How far shut the doors are at `t`, from 0 open to 1 shut, sliding shut over `DOOR_CLOSE` from the dwell's end. */
+export function doorsShutAt(run: Run, t: number): number {
+  return ease((t - run.dwell) / DOOR_CLOSE);
 }
 
 export interface Pose {

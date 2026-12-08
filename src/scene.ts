@@ -3,7 +3,7 @@
 // and the SVG exporter turns them into animations.
 
 import { channelPose, DOORS, LANES, POOL, VIEW_H as CH_H, VIEW_W as CH_W, WALL } from "./channels.ts";
-import { type Bus, doorsClosedAt, driveAt, poseAt, type Run } from "./sim.ts";
+import { type Bus, type Door, doorsShutAt, driveAt, poseAt, type Run } from "./sim.ts";
 
 export const PX = 50; // SVG units per meter
 export const FONT = "Yaldevi, 'Segoe UI', system-ui, sans-serif";
@@ -278,20 +278,12 @@ export function busScene(run: Run, label: string): BusScene {
       },
       g,
     );
-    // Two leaves that close across the opening when the stop is over.
+    // Two leaves that slide shut across the opening when the stop is over.
     [-1, 1].forEach((s, si) => {
       leaves.push(
         el(
           "rect",
-          {
-            id: `${key}-leaf-${di}-${si}`,
-            x: m(d.x + (s < 0 ? -d.w / 2 : 0)),
-            y: m(W - 0.07),
-            width: m(d.w / 2),
-            height: m(0.14),
-            fill: COLORS.navy,
-            opacity: 0,
-          },
+          { id: `${key}-leaf-${di}-${si}`, ...leaf(d, s, 0), y: m(W - 0.07), height: m(0.14), fill: COLORS.navy },
           g,
         ),
       );
@@ -300,6 +292,12 @@ export function busScene(run: Run, label: string): BusScene {
   const layer = el("g", {}, world);
   const riders = run.tracks.map((tr, i) => person(layer, tr.kind === "off", `${key}-r${i}`));
   return { svg, bus: g, ghost, leaves, riders };
+}
+
+/** A door leaf from the side `s` of door `d`, `shut` of the way across its half of the opening. */
+function leaf(d: Door, s: number, shut: number): Attrs {
+  const width = (d.w / 2) * shut;
+  return { x: m(s < 0 ? d.x - d.w / 2 : d.x + d.w / 2 - width), width: m(width) };
 }
 
 /** The attributes of a bus figure that change with time, at `t`. */
@@ -311,8 +309,8 @@ export interface BusFrame {
 }
 
 export function busFrame(run: Run, t: number): BusFrame {
-  const closed = doorsClosedAt(run, t);
-  const leaves = run.bus.doors.flatMap(() => [{ opacity: closed ? 1 : 0 }, { opacity: closed ? 1 : 0 }]);
+  const shut = doorsShutAt(run, t);
+  const leaves = run.bus.doors.flatMap((d) => [leaf(d, -1, shut), leaf(d, 1, shut)]);
   const riders = run.tracks.map((_, i) => {
     const p = poseAt(run, i, t);
     return {
