@@ -314,21 +314,32 @@ export function simulate(key: BusKey, end: number): Run {
       face: kind === "off" ? Math.PI / 2 : -Math.PI / 2,
     });
   };
+  // Riders getting off go first at each channel, and leave their seats free for riders getting on,
+  // a second after their turn to go comes, by when they are up and in the aisle.
+  const open: { seat: Point; from: number }[] = freeSeats.map((seat) => ({ seat, from: 0 }));
+  const firstOn = new Map<Lane, number>();
   for (const lane of lanes) {
     let t = 0;
     lane.off.sort((a, b) => Math.abs(a.x - lane.laneX) - Math.abs(b.x - lane.laneX));
     for (const p of lane.off) {
       add("off", lane, 0, { x: p.x, y: p.y }, { x: p.x, y: p.y }, t);
+      if (p.y !== aisle) open.push({ seat: { x: p.x, y: p.y }, from: t + 1 });
       t += lane.door.front ? ALIGHT_FRONT : ALIGHT;
     }
-    // Riders getting on take the free seats nearest their channel, then the standing room nearest it,
-    // rather than walk the length of the bus through everyone else;
+    firstOn.set(lane, t);
+  }
+  for (const lane of lanes) {
+    let t = firstOn.get(lane) ?? 0;
+    // Riders getting on take the seats free by the time the first of them boards nearest their channel,
+    // then the standing room nearest it, rather than walk the length of the bus through everyone else;
     // the first aboard walks farthest, so none has to pass another still finding a place.
-    const near = (a: Point, b: Point): number => Math.abs(a.x - lane.laneX) - Math.abs(b.x - lane.laneX);
+    const dist = (p: Point): number => Math.abs(p.x - lane.laneX);
     const dests: Point[] = [];
     for (let k = 0; k < lane.load.on; k++) {
-      const from = freeSeats.length > 0 ? freeSeats : standingLeft;
-      const dest = from.sort(near).shift();
+      const seats = open.filter((o) => o.from <= t).sort((a, b) => dist(a.seat) - dist(b.seat));
+      const seat = seats[0];
+      if (seat !== undefined) open.splice(open.indexOf(seat), 1);
+      const dest = seat?.seat ?? standingLeft.sort((a, b) => dist(a) - dist(b)).shift();
       if (dest === undefined) throw new Error(`${key}: nowhere left to sit or stand`);
       dests.unshift(dest);
     }
