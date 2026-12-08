@@ -6,12 +6,13 @@ import {
   channelPose,
   cyclingPose,
   DOORS,
+  INSIDE,
   LANES,
   POOL,
-  rateLabel,
   VIEW_H as CH_H,
   VIEW_W as CH_W,
   WALK_END,
+  WALK_START,
   WALL,
 } from "./channels.ts";
 import { type Bus, type Door, doorsShutAt, driveAt, poseAt, type Run } from "./sim.ts";
@@ -393,7 +394,8 @@ export function channelScene(): ChannelScene {
     "aria-label":
       "A single-channel door passes one rider at a time; a double-channel door passes two side by side, either both off or one off and one on",
   });
-  el("rect", { x: 0, y: 0, width: m(CH_W), height: m(WALL), fill: COLORS.body }, svg);
+  // White under the titles, so they read on any page, a dark one too.
+  el("rect", { x: 0, y: 0, width: m(CH_W), height: m(INSIDE), fill: "#ffffff" }, svg);  el("rect", { x: 0, y: m(INSIDE), width: m(CH_W), height: m(WALL - INSIDE), fill: COLORS.body }, svg);
   el("rect", { x: 0, y: m(WALL), width: m(CH_W), height: m(CH_H - WALL), fill: COLORS.walk }, svg);
   const label = (x: number, y: number, s: string, attrs: Attrs = {}): El =>
     text(svg, s, { x: m(x), y: m(y), "text-anchor": "middle", "font-size": 15, fill: COLORS.fg, ...attrs });
@@ -412,7 +414,7 @@ export function channelScene(): ChannelScene {
         {
           x1: m(d.x + lx),
           x2: m(d.x + lx),
-          y1: m(0.65),
+          y1: m(WALK_START - 0.1),
           y2: m(WALK_END),
           stroke: COLORS.blue,
           "stroke-width": 1.5,
@@ -435,13 +437,15 @@ export function channelScene(): ChannelScene {
         svg,
       );
     }
-    label(d.x + d.w / 2 + 0.2, WALL + 0.32, d.width, { "text-anchor": "start", "font-size": 12, fill: COLORS.muted });
-    label(d.x, 0.4, d.title, { "font-weight": 600, fill: COLORS.navy, "font-size": 14 });
-    label(d.x, CH_H - 0.3, rateLabel(d), { "font-weight": 600, "font-size": 14 });
+    // Set large for the figure's width, so they read even with it drawn across a phone.
+    label(d.x, 0.45, d.title, { "font-weight": 600, fill: COLORS.navy, "font-size": 20 });
+    label(d.x, 0.88, d.width, { "font-size": 16, fill: COLORS.muted });
+    label(d.x, CH_H - 0.55, d.rate[0], { "font-weight": 600, "font-size": 20 });
+    label(d.x, CH_H - 0.15, d.rate[1], { "font-size": 16, fill: COLORS.muted });
   }
   el("rect", { x: m(from), y: m(WALL - 0.06), width: m(CH_W - from), height: m(0.12), fill: COLORS.navy }, svg);
-  label(0.25, WALL - 0.2, "Bus", { "text-anchor": "start", "font-size": 11, fill: COLORS.muted });
-  label(0.25, WALL + 0.38, "Sidewalk", { "text-anchor": "start", "font-size": 11, fill: COLORS.muted });
+  label(0.2, WALL - 0.2, "Bus", { "text-anchor": "start", "font-size": 16, fill: COLORS.muted });
+  label(0.2, WALL + 0.42, "Sidewalk", { "text-anchor": "start", "font-size": 16, fill: COLORS.muted });
   const layer = el("g", {}, svg);
   const riders = LANES.map((lane, li) =>
     Array.from({ length: POOL }, (_, j) => person(layer, !lane.inbound, `ch-${li}-${j}`)),

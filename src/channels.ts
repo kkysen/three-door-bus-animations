@@ -3,13 +3,20 @@
 
 import { ALIGHT, WALK } from "./sim.ts";
 
-export const VIEW_W = 13.2;
-export const VIEW_H = 4.4;
-// Riders walk out of sight here, above each door's rate.
-export const WALK_END = 3.6;
-export const WALL = 1.5; // where the bus's side wall is, m from the top
+// Narrow enough, with its labels on two lines, that its text still reads on a phone.
+export const VIEW_W = 11.4;
+export const VIEW_H = 5.45;
+// The doors' titles and widths sit above the bus, whose inside starts here.
+export const INSIDE = 1.1;
+// Riders come into sight here, inside the bus, and walk out of sight above each door's rate.
+export const WALK_START = 1.35;
+export const WALK_END = 4.2;
+export const WALL = 2.1; // where the bus's side wall is, m from the top
 export const POOL = 12; // riders drawn per channel
 export const QUEUE_GAP = 0.5; // m between riders queued for a channel
+
+/** Riders a minute through one channel, one every `ALIGHT` seconds. */
+export const PER_CHANNEL = 60 / ALIGHT;
 
 export interface ChannelDoor {
   x: number;
@@ -20,19 +27,23 @@ export interface ChannelDoor {
   inbound: boolean[];
   title: string;
   width: string;
+  /** What the door moves, on two lines: its riders, then the time. */
+  rate: [string, string];
 }
 
+const door = (
+  x: number,
+  w: number,
+  lanes: number[],
+  inbound: boolean[],
+  title: string,
+  width: string,
+): ChannelDoor => ({ x, w, lanes, inbound, title, width, rate: rateLabel(inbound) });
+
 export const DOORS: ChannelDoor[] = [
-  { x: 2.4, w: 0.9, lanes: [0], inbound: [false], title: "1 channel", width: "under 1 m" },
-  { x: 6.6, w: 1.3, lanes: [-0.32, 0.32], inbound: [false, false], title: "2 channels", width: "1 to 1.6 m" },
-  {
-    x: 10.8,
-    w: 1.3,
-    lanes: [-0.32, 0.32],
-    inbound: [false, true],
-    title: "2 channels, both ways",
-    width: "1 to 1.6 m",
-  },
+  door(2.0, 0.9, [0], [false], "1 channel", "under 1 m wide"),
+  door(5.6, 1.3, [-0.32, 0.32], [false, false], "2 channels", "1 to 1.6 m wide"),
+  door(9.2, 1.3, [-0.32, 0.32], [false, true], "2 channels, both ways", "1 to 1.6 m wide"),
 ];
 
 export interface ChannelLane {
@@ -80,7 +91,7 @@ export function riderPose(lane: ChannelLane, r: number, t: number): ChannelPose 
   const tl = t - lane.lag;
   const due = r * ALIGHT;
   const y = lane.doorY + lane.sign * (tl < due ? -(QUEUE_GAP * (due - tl)) / ALIGHT : WALK * (tl - due));
-  return { y, visible: !(y < 0.75 || y > WALK_END) };
+  return { y, visible: !(y < WALK_START || y > WALK_END) };
 }
 
 /**
@@ -93,13 +104,13 @@ export function cyclingPose(lane: ChannelLane, j: number, t: number): ChannelPos
   return riderPose(lane, r, t);
 }
 
-/** Riders a minute through one channel, one every `ALIGHT` seconds. */
-export const PER_CHANNEL = 60 / ALIGHT;
-
-/** What a door moves in a minute: its channels' riders, off and on counted apart when it moves both ways. */
-export function rateLabel(d: ChannelDoor): string {
-  const on = d.inbound.filter((i) => i).length;
-  const off = d.inbound.length - on;
+/**
+ * What a door with channels moving riders on where `inbound` says moves in a minute:
+ * its channels' riders, off and on counted apart when it moves both ways.
+ */
+function rateLabel(inbound: boolean[]): [string, string] {
+  const on = inbound.filter((i) => i).length;
+  const off = inbound.length - on;
   const n = (k: number): number => Math.round(k * PER_CHANNEL);
-  return on > 0 && off > 0 ? `${n(off)} off + ${n(on)} on a minute` : `${n(off + on)} riders a minute`;
+  return [on > 0 && off > 0 ? `${n(off)} off + ${n(on)} on` : `${n(off + on)} riders`, "a minute"];
 }
