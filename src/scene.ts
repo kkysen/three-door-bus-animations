@@ -83,6 +83,7 @@ const VIEW_H = 5.7;
 export interface BusScene {
   svg: El;
   bus: El;
+  ghost: El;
   leaves: El[];
   riders: El[];
 }
@@ -113,6 +114,33 @@ export function busScene(run: Run, label: string): BusScene {
   });
 
   // Mirrored so the front is at the right: the bus heads right with its doors on the curb side below, as in the US.
+  // Where the bus stood, kept as a faint outline once it pulls away, so the panel never goes blank.
+  const ghost = el("g", { id: `${key}-ghost`, opacity: 0 }, svg);
+  el(
+    "rect",
+    {
+      x: m(OX),
+      y: m(OY),
+      width: m(L),
+      height: m(W),
+      rx: m(0.35),
+      fill: "none",
+      stroke: COLORS.navy,
+      "stroke-width": 1.5,
+      "stroke-dasharray": "6 5",
+      opacity: 0.45,
+    },
+    ghost,
+  );
+  text(ghost, `Left at ${run.dwell.toFixed(1)} s`, {
+    x: m(OX + L / 2),
+    y: m(OY + W / 2),
+    "text-anchor": "middle",
+    "dominant-baseline": "central",
+    "font-size": 22,
+    "font-weight": 600,
+    fill: COLORS.navy,
+  });
   const world = el("g", { transform: `translate(${m(OX + L)} ${m(OY)}) scale(-1 1)` }, svg);
   // The bus itself, moved as one when it pulls away.
   const g = el("g", { id: `${key}-bus` }, world);
@@ -219,12 +247,13 @@ export function busScene(run: Run, label: string): BusScene {
   });
   const layer = el("g", {}, world);
   const riders = run.tracks.map((tr, i) => person(layer, tr.kind === "off", `${key}-r${i}`));
-  return { svg, bus: g, leaves, riders };
+  return { svg, bus: g, ghost, leaves, riders };
 }
 
 /** The attributes of a bus figure that change with time, at `t`. */
 export interface BusFrame {
   bus: Attrs;
+  ghost: Attrs;
   leaves: Attrs[];
   riders: Attrs[];
 }
@@ -239,7 +268,10 @@ export function busFrame(run: Run, t: number): BusFrame {
       opacity: +p.opacity.toFixed(2),
     };
   });
-  return { bus: { transform: `translate(${-m(driveAt(run, t))} 0)` }, leaves, riders };
+  const drive = driveAt(run, t);
+  // The outline fades in over the bus's first 1.5 m, as the bus uncovers it.
+  const ghost = { opacity: +Math.min(1, drive / 1.5).toFixed(2) };
+  return { bus: { transform: `translate(${-m(drive)} 0)` }, ghost, leaves, riders };
 }
 
 export interface ChannelScene {

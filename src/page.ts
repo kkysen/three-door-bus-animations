@@ -26,6 +26,7 @@ function apply(target: Element, attrs: Attrs): void {
 interface Shown {
   run: Run;
   bus: Element;
+  ghost: Element;
   leaves: Element[];
   riders: Element[];
   clock: HTMLElement;
@@ -44,6 +45,7 @@ const shown: Shown[] = KEYS.map((key) => {
   return {
     run,
     bus: byId(`${key}-bus`),
+    ghost: byId(`${key}-ghost`),
     leaves: scene.leaves.map((l) => byId(String(l.attrs.id))),
     riders: scene.riders.map((r) => byId(String(r.attrs.id))),
     clock: need(root, ".clock", HTMLElement),
@@ -63,6 +65,7 @@ function show(): void {
   for (const s of shown) {
     const f = busFrame(s.run, t);
     apply(s.bus, f.bus);
+    apply(s.ghost, f.ghost);
     s.leaves.forEach((l, i) => apply(l, f.leaves[i] ?? {}));
     s.riders.forEach((r, i) => apply(r, f.riders[i] ?? {}));
     const dwell = s.run.dwell;
