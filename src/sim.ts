@@ -11,6 +11,8 @@ export const ACCEL = 1.2; // m/s², pulling away
 export const PULL_DELAY = 1; // s from the doors closing to the bus moving
 export const DOOR_CLOSE = 0.8; // s for a door's leaves to slide shut
 export const DT = 0.05; // simulation step, s
+export const STRIDE = 2.5; // m/s², how fast a rider gets up to speed and slows to a stop
+export const TURN = 10; // rad/s, how fast a rider turns
 export const TAIL = 6; // s simulated after the slower bus's doors close
 
 export interface Point {
@@ -199,6 +201,8 @@ interface Rider {
   opacity: number;
   heading: number;
   stuck: number;
+  speed: number; // m/s
+  face: number; // the heading the rider is turning toward
 }
 
 /** One rider's whole run, sampled every `DT` seconds. */
@@ -296,6 +300,8 @@ export function simulate(key: BusKey, end: number): Run {
       opacity: 1,
       heading: kind === "off" ? Math.PI / 2 : -Math.PI / 2,
       stuck: 0,
+      speed: 0,
+      face: kind === "off" ? Math.PI / 2 : -Math.PI / 2,
     });
   };
   for (const lane of lanes) {
@@ -342,9 +348,18 @@ export function simulate(key: BusKey, end: number): Run {
     return [queueSpot(lane, ahead)];
   };
 
-  // Walk along the path at walking pace, but wait rather than walk into someone close ahead.
-  const step = (p: Rider, dt: number): void => {
-    let budget = WALK * dt;
+  // Walk along the path at up to `top`, but wait rather than walk into someone close ahead.
+  // A rider speeds up at `STRIDE` from a standstill, and slows at it to stop at the end of the path,
+  // rather than starting and stopping at full speed.
+  const step = (p: Rider, dt: number, top: number): void => {
+    let remaining = 0;
+    let from: Point = p;
+    for (const q of p.path) {
+      remaining += Math.hypot(q.x - from.x, q.y - from.y);
+      from = q;
+    }
+    p.speed = Math.min(top, Math.sqrt(2 * STRIDE * remaining), p.speed + STRIDE * dt);
+    let budget = p.speed * dt;
     while (p.path.length > 0 && budget > 0) {
       const tgt = p.path[0] as Point;
       const dx = tgt.x - p.x;
@@ -370,10 +385,11 @@ export function simulate(key: BusKey, end: number): Run {
             Math.hypot(nx - q.x, ny - q.y) < Math.hypot(p.x - q.x, p.y - q.y),
         );
       if (blocked) {
-        p.stuck += dt;
+        p.stuck += (dt * top) / WALK;
+        p.speed = 0;
         return;
       }
-      p.heading = Math.atan2(dy, dx);
+      p.face = Math.atan2(dy, dx);
       p.x = nx;
       p.y = ny;
       budget -= move;
@@ -427,11 +443,15 @@ export function simulate(key: BusKey, end: number): Run {
       }
       if (p.phase === "wait") p.path = waitTarget(p);
       // Riders move a little faster once their turn comes, so the walk fits the channel's service time.
-      step(p, DT * (p.phase === "go" ? 1.6 : 1));
+      step(p, DT, WALK * (p.phase === "go" ? 1.6 : 1));
       // Anyone standing in line faces their door.
       if (p.phase === "wait" && p.path.length === 0) {
-        p.heading = p.kind === "on" ? -Math.PI / 2 : Math.atan2(0, p.lane.laneX - p.x);
+        p.face = p.kind === "on" ? -Math.PI / 2 : Math.atan2(0, p.lane.laneX - p.x);
       }
+      let turn = p.face - p.heading;
+      while (turn > Math.PI) turn -= 2 * Math.PI;
+      while (turn < -Math.PI) turn += 2 * Math.PI;
+      p.heading += Math.max(-TURN * DT, Math.min(TURN * DT, turn));
       if (p.kind === "off" && p.phase === "go" && p.path.length === 0) p.opacity = Math.max(0, p.opacity - DT * 0.8);
     }
     record(i);
