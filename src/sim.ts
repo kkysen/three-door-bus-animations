@@ -14,6 +14,8 @@ export const DT = 0.05; // simulation step, s
 export const STRIDE = 2.5; // m/s², how fast a rider gets up to speed and slows to a stop
 export const TURN = 10; // rad/s, how fast a rider turns
 export const TAIL = 6; // s simulated after the slower bus's doors close
+export const BEHIND = 0.35; // m of sidewalk drawn behind the bus's rear
+export const RIDER_REACH = 0.3; // m from a rider's center to the edge of its shoulders, with a margin
 
 export interface Point {
   x: number;
@@ -427,6 +429,12 @@ export function simulate(key: BusKey, end: number): Run {
     for (const p of riders) {
       if (p.phase === "wait" && t >= p.start) {
         const lx = p.lane.laneX;
+        // Off the bus, a rider steps aside and walks away along the curb,
+        // but no farther back than the sidewalk drawn behind the bus,
+        // so one leaving by the rear door fades out in sight rather than past the drawing's edge.
+        const out = 1.4 + p.away.dx;
+        const room = p.side > 0 ? L + BEHIND - RIDER_REACH - lx : out;
+        const reach = Math.min(1, room / out);
         p.phase = "go";
         p.path =
           p.kind === "off"
@@ -434,8 +442,8 @@ export function simulate(key: BusKey, end: number): Run {
                 { x: p.x, y: aisle },
                 { x: lx, y: aisle },
                 { x: lx, y: W + 0.5 },
-                { x: lx + p.side * (0.9 + p.away.dx), y: W + 0.55 },
-                { x: lx + p.side * (1.4 + p.away.dx), y: W + p.away.dy },
+                { x: lx + p.side * (0.9 + p.away.dx) * reach, y: W + 0.55 },
+                { x: lx + p.side * out * reach, y: W + p.away.dy },
               ]
             : [
                 { x: lx, y: W + 0.4 },

@@ -15,7 +15,7 @@ import {
   WALK_START,
   WALL,
 } from "./channels.ts";
-import { type Bus, type Door, doorsShutAt, driveAt, poseAt, type Run } from "./sim.ts";
+import { BEHIND, type Bus, type Door, doorsShutAt, driveAt, poseAt, type Run } from "./sim.ts";
 
 export const PX = 50; // SVG units per meter
 export const FONT = "Yaldevi, 'Segoe UI', system-ui, sans-serif";
@@ -85,8 +85,8 @@ export function person(parent: El, off: boolean, id: string): El {
   return p;
 }
 
-// The bus's offset in the drawing, m: just clear of the wheels above, and 0.35 m behind the rear.
-const OX = 0.35;
+// The bus's offset in the drawing, m: just clear of the wheels above, and `BEHIND` behind the rear.
+const OX = BEHIND;
 const OY = 0.25;
 // The bus stop sign stands at the curb, just ahead of where the longer bus's front stops.
 const SIGN_X = OX + 12.446 + 0.3;
