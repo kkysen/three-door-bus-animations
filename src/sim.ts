@@ -271,8 +271,8 @@ export function capacityOf(bus: BusKey): number {
 
 /**
  * Seconds added per rider to every channel's boarding and alighting times when riders stand.
- * The TCQSM's Exhibit 6-4 note (4th ed., p. 6-10) adds 0.5 s per boarding rider "when standees are present",
- * which it takes as over 140% of the seated load, and it does not say how this combines with the two-way factor.
+ * The TCQSM's Exhibit 6-4 note (4th ed., p. 6-10) says to "Add 0.5 s/p when (a) bus passenger loads exceed 140% of a seated load",
+ * p. 6-9 says when "more than 40% of a standing load" stands, and neither says how this combines with the two-way factor.
  * Our rule: add it to boarding and alighting both whenever anyone stands at any point during the stop,
  * as a standee anywhere, in the aisle included, can be in the way of riders getting on or off;
  * and add it before the two-way factor, so a channel's time per rider is (base + 0.5) * 1.2.
