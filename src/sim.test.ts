@@ -16,6 +16,8 @@ import {
   dwellOf,
   endOf,
   loadsOf,
+  share,
+  BUSIEST_PERCENT,
   poseAt,
   RIDER_REACH,
   scenarioOf,
@@ -199,6 +201,65 @@ describe("loads", () => {
       }
     },
   );
+
+  test.each(CASES)(
+    "$key $version: the busiest channel never has fewer riders than another",
+    ({ key, version }) => {
+      const at = (xs: number[]): number => xs.indexOf(Math.max(...xs));
+      const usual = loadsOf(scenarioOf(key, version)).flat();
+      const want = {
+        off: at(usual.map((l) => l.off)),
+        on: at(usual.map((l) => l.on)),
+      };
+      for (const n of COUNTS) {
+        for (const m of [0, 1, 7, 20, 33, 60]) {
+          for (const [alighting, boarding] of [
+            [n, m],
+            [m, n],
+          ] as const) {
+            const all = loadsOf({
+              bus: key,
+              alighting,
+              boarding,
+              version,
+            }).flat();
+            const offs = all.map((l) => l.off);
+            const ons = all.map((l) => l.on);
+            expect(offs[want.off]).toBe(Math.max(...offs));
+            expect(ons[want.on]).toBe(Math.max(...ons));
+          }
+        }
+      }
+    },
+  );
+
+  test("share: the busiest channel is never beaten, for 2, 3, 4, and 6 channels", () => {
+    for (const channels of [2, 3, 4, 6]) {
+      const p = BUSIEST_PERCENT[channels];
+      expect(p).toBeDefined();
+      for (const percent of [p?.off ?? 0, p?.on ?? 0]) {
+        for (const total of COUNTS) {
+          for (let busiest = 0; busiest < channels; busiest++) {
+            const xs = share(total, channels, busiest, percent);
+            expect(xs.length).toBe(channels);
+            expect(xs.reduce((a, b) => a + b, 0)).toBe(total);
+            expect(xs[busiest]).toBe(Math.max(...xs));
+            const rest = xs.filter((_, i) => i !== busiest);
+            expect(Math.max(...rest) - Math.min(...rest)).toBeLessThanOrEqual(
+              1,
+            );
+          }
+        }
+      }
+    }
+  });
+
+  test("share: Exhibit 6-49's 3 and 4 channel rows", () => {
+    expect(BUSIEST_PERCENT[3]).toEqual({ off: 45, on: 45 });
+    expect(BUSIEST_PERCENT[4]).toEqual({ off: 35, on: 35 });
+    expect(share(20, 3, 1, 45)).toEqual([6, 9, 5]);
+    expect(share(20, 4, 1, 35)).toEqual([5, 7, 4, 4]);
+  });
 
   test.each(CASES)(
     "$key $version: no riders either way still runs",

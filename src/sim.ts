@@ -203,28 +203,50 @@ function spread(total: number, count: number): number[] {
  * The busiest takes its share of `total`, rounded to the nearest rider (halves up),
  * and the rest go to the other channels, in order, as evenly as possible,
  * any leftover riders going to the earliest of them (nearest the front of the bus).
+ *
+ * Our rule, not the TCQSM's: the busiest channel never has fewer riders than another,
+ * so it is always the busiest.
+ * Rounding alone can break that with few riders (1 rider in 6 channels at 25% rounds to 0 for the busiest),
+ * so while another channel has more, a rider moves from the others to the busiest one,
+ * which keeps the total exact and the others as even as possible.
  */
-function share(
+export function share(
   total: number,
   channels: number,
   busiest: number,
   percent: number,
 ): number[] {
-  const top = Math.round((total * percent) / 100);
-  const rest = spread(total - top, channels - 1);
+  let top = Math.round((total * percent) / 100);
+  let rest = spread(total - top, channels - 1);
+  while (top < Math.max(...rest)) {
+    top++;
+    rest = spread(total - top, channels - 1);
+  }
   return [...rest.slice(0, busiest), top, ...rest.slice(busiest)];
 }
+
+/**
+ * The busiest channel's percent of riders off and on, by channel count: the TCQSM's Exhibit 6-49 (4th ed., p. 6-78).
+ */
+export const BUSIEST_PERCENT: Record<number, { off: number; on: number }> = {
+  2: { off: 75, on: 60 },
+  3: { off: 45, on: 45 },
+  4: { off: 35, on: 35 },
+  6: { off: 25, on: 25 },
+};
 
 /**
  * Riders off and on, per door and per channel, from the TCQSM's Exhibit 6-49 (4th ed., p. 6-78),
  * where the busiest channel takes 60% of riders on and 75% off with 2 channels, and 25% of each with 6.
  * The other riders spread evenly over the other channels,
  * as the note to the exhibit divides boarding riders among the remaining channels.
- * Only buses with 2 or 6 channels in all, the exhibit's cases, have a load; others throw.
+ * The exhibit also gives 45% with 3 channels and 35% with 4 (`BUSIEST_PERCENT`).
+ * Only buses with 2, 3, 4, or 6 channels in all, the exhibit's cases, have a load; others throw.
  *
  * Which channel is busiest, counting channels from the front door back:
  * - 2 channels (Xcelsior): the rear door both ways in `conservative`;
  *   `split` keeps it the busiest for getting off and makes the front door the busiest for getting on;
+ * - 3 and 4 channels (no bus here has them): the second channel from the front both ways, our choice;
  * - 6 channels (Urbino): the middle door's channel nearer the front both ways in `conservative`;
  *   `split` takes riders off at the one nearer the back and on at the one nearer the front,
  *   as riders keep to their right, stepping out toward the curb and in toward the street.
@@ -234,19 +256,21 @@ function share(
 export function loadsOf(s: Scenario): ChannelLoad[][] {
   const doors = BUSES[s.bus].doors;
   const channels = doors.reduce((n, d) => n + d.channels, 0);
-  let off: number[];
-  let on: number[];
-  if (channels === 2) {
-    off = share(s.alighting, 2, 1, 75);
-    on = share(s.boarding, 2, s.version === "split" ? 0 : 1, 60);
-  } else if (channels === 6) {
-    off = share(s.alighting, 6, s.version === "split" ? 3 : 2, 25);
-    on = share(s.boarding, 6, 2, 25);
-  } else {
+  const p = BUSIEST_PERCENT[channels];
+  if (p === undefined)
     throw new Error(
-      `${s.bus}: ${channels} channels, but only 2 and 6 are modeled yet, of the 2, 3, 4, and 6 in the TCQSM's Exhibit 6-49`,
+      `${s.bus}: ${channels} channels, but only 2, 3, 4, and 6 are in the TCQSM's Exhibit 6-49`,
     );
+  const split = s.version === "split";
+  let offAt = 1;
+  let onAt = 1;
+  if (channels === 2) onAt = split ? 0 : 1;
+  else if (channels === 6) {
+    offAt = split ? 3 : 2;
+    onAt = 2;
   }
+  const off = share(s.alighting, channels, offAt, p.off);
+  const on = share(s.boarding, channels, onAt, p.on);
   let next = 0;
   return doors.map((d) =>
     Array.from({ length: d.channels }, () => {
