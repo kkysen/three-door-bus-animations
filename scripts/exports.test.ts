@@ -264,15 +264,18 @@ describe("the bus stop page's buses", () => {
       await page.waitForTimeout(300);
       await pause.click();
       expect(await pause.getAttribute("data-playing")).toBe("false");
+      const at = await time();
+      expect(Number(at)).toBeGreaterThan(0);
       await page
         .locator(".bus")
         .nth(0)
         .getByLabel("Fares", { exact: true })
         .selectOption("tap");
+      // A setting change keeps both the pause and the time.
       expect(await pause.getAttribute("data-playing")).toBe("false");
-      expect(await time()).toBe("0");
+      expect(await time()).toBe(at);
       await page.waitForTimeout(300);
-      expect(await time()).toBe("0");
+      expect(await time()).toBe(at);
       await page.locator("#scrub").fill("5");
       await page.locator("#play").click();
       expect(await pause.getAttribute("data-playing")).toBe("false");
@@ -281,6 +284,16 @@ describe("the bus stop page's buses", () => {
       await pause.click();
       await page.locator("#play").click();
       expect(await pause.getAttribute("data-playing")).toBe("true");
+      // Playing, a setting change keeps it playing on from where it was, not from the start.
+      await page.waitForTimeout(600);
+      const before = Number(await time());
+      await page
+        .locator(".bus")
+        .nth(0)
+        .getByLabel("Fares", { exact: true })
+        .selectOption("offboard");
+      expect(await pause.getAttribute("data-playing")).toBe("true");
+      expect(Number(await time())).toBeGreaterThanOrEqual(before);
       expect(errors).toEqual([]);
     } finally {
       await page.close();

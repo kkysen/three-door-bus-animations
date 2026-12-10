@@ -661,20 +661,21 @@ speedInput.addEventListener("input", () => {
 let started = false;
 
 /**
- * Plays the stop from its start, or, with reduced motion, where nothing moves until asked to, shows it as it ends.
- * After the first time, a paused stop stays paused, at its start.
+ * The first time, plays the stop from its start, or, with reduced motion, where nothing moves until asked to,
+ * shows it as it ends.
+ * After that, a setting change keeps the time where it was, within the new stop, and playing or paused as it was.
  */
 function restart(): void {
-  const was = playing();
-  stopAutoReplay();
-  const first = !started;
+  if (started) {
+    t = Math.min(t, END);
+    show();
+    return;
+  }
   started = true;
+  stopAutoReplay();
   if (reduce) {
     running = false;
     t = END;
-    show();
-  } else if (!first && !was) {
-    t = 0;
     show();
   } else {
     autoReplay = true;
