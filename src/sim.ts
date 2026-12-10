@@ -16,6 +16,11 @@ export const TURN = 10; // rad/s, how fast a rider turns
 export const TAIL = 6; // s simulated after the slower bus's doors close
 export const BEHIND = 0.35; // m of sidewalk drawn behind the bus's rear
 export const RIDER_REACH = 0.3; // m from a rider's center to the edge of its shoulders, with a margin
+// Riders getting off step aside along the curb no farther out than `W + 0.55` (see `simulate`),
+// so the front row of a line waiting to board stands a rider's width, `2 * RIDER_REACH`, behind that:
+// riders getting off pass in front of it, shoulders clear.
+export const QUEUE_FRONT = 0.55 + 2 * RIDER_REACH; // m from the bus's side to a line's front row
+export const QUEUE_ROW = 0.5; // m between rows of a line waiting to board
 
 export interface Point {
   x: number;
@@ -801,12 +806,14 @@ export function simulate(scenario: Scenario, end: number): Run {
   // The sidewalk queue for a channel: three abreast at a single-channel door,
   // and two at each channel of a double one, its first column nearest the door's middle,
   // so the two channels' queues stand four abreast, shoulder to shoulder, rather than through each other.
-  // The `k`th rider in line keeps to its column, `row` rows back.
+  // The `k`th rider in line keeps to its column, `row` rows back,
+  // however long the line: it stays clear of the riders getting off, who step aside along the curb in front of it,
+  // and the drawing's sidewalk grows to fit it.
   const columns = (lane: Lane): number => (lane.door.channels === 1 ? 3 : 2);
   const queueSpot = (lane: Lane, k: number, row: number): Point => {
     const d = lane.door;
     const col = k % columns(lane);
-    const y = W + 1.0 + row * 0.5;
+    const y = W + QUEUE_FRONT + row * QUEUE_ROW;
     if (d.channels === 1) return { x: lane.laneX + (col - 1) * 0.46, y };
     const side = Math.sign(lane.laneX - d.x);
     return { x: d.x + side * (0.23 + col * 0.46), y };

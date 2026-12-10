@@ -18,11 +18,15 @@ import {
 import {
   BEHIND,
   type Bus,
+  BUSES,
   type Door,
   type RiderKind,
   doorsShutAt,
   driveAt,
   poseAt,
+  QUEUE_FRONT,
+  QUEUE_ROW,
+  RIDER_REACH,
   type Run,
 } from "./sim.ts";
 
@@ -127,10 +131,27 @@ const OY = 0.25;
 // The bus stop sign stands at the curb, just ahead of where the longer bus's front stops.
 const SIGN_X = OX + 12.446 + 0.3;
 const VIEW_W = SIGN_X + 0.4;
-// Below the bus, the sidewalk is as deep as the longest queue, four rows from a meter past the bus,
-// with a scale bar below where riders walk to.
-const VIEW_H = 5.85;
-/** A bus plan's size, in SVG units. */
+// Below the bus, the sidewalk is as deep as the deepest line waiting to board,
+// but never less than four rows behind the wider bus, as at the default stop, so a short line keeps the drawing's size;
+// beneath the deepest rider's shoulders, room for the scale bar and its numbers.
+const MIN_DEPTH =
+  Math.max(...Object.values(BUSES).map((b) => b.width)) +
+  QUEUE_FRONT +
+  3 * QUEUE_ROW;
+const SCALE_ROOM = 0.75;
+/**
+ * The height, m, of a bus plan deep enough for every line waiting to board in `runs`.
+ * A page drawing buses together gives them all the height of the deepest, so they line up.
+ */
+export function planHeight(runs: Run[]): number {
+  // Riders waiting to board only ever step forward, so each starts as far back as it stands.
+  const backs = runs.flatMap((r) =>
+    r.tracks.filter((t) => t.kind === "on").map((t) => t.y[0] as number),
+  );
+  return OY + Math.max(MIN_DEPTH, ...backs) + RIDER_REACH + SCALE_ROOM;
+}
+const VIEW_H = planHeight([]);
+/** A bus plan's size, in SVG units, at the default stop's height. */
 export const BUS_VIEW = { width: m(VIEW_W), height: m(VIEW_H) };
 /** The class of a bus plan's own labels, the sidewalk's, the stop's, and the scale bar's, to size them apart from the rest. */
 export const PLAN_LABEL = "plan-label";
@@ -145,11 +166,15 @@ export interface BusScene {
   layer: El;
 }
 
-/** Draws `run`, its elements' ids starting with `prefix`, so a page can draw the same bus more than once. */
+/**
+ * Draws `run`, its elements' ids starting with `prefix`, so a page can draw the same bus more than once,
+ * `height` m tall: at least `planHeight([run])`.
+ */
 export function busScene(
   run: Run,
   label: string,
   prefix: string = run.scenario.bus,
+  height: number = planHeight([run]),
 ): BusScene {
   const bus: Bus = run.bus;
   const key = prefix;
@@ -159,7 +184,7 @@ export function busScene(
     xmlns: "http://www.w3.org/2000/svg",
     // Text drawn small, as on a phone or in a video, keeps its true spacing, rather than snapped to pixels.
     "text-rendering": "geometricPrecision",
-    viewBox: `0 0 ${m(VIEW_W)} ${m(VIEW_H)}`,
+    viewBox: `0 0 ${m(VIEW_W)} ${m(height)}`,
     role: "img",
     "aria-label": label,
   });
@@ -177,7 +202,7 @@ export function busScene(
       x: 0,
       y: m(curbY),
       width: m(VIEW_W),
-      height: m(VIEW_H),
+      height: m(height),
       fill: COLORS.walk,
     },
     svg,
@@ -210,7 +235,7 @@ export function busScene(
   // and well clear of the stop's label, so the two stay apart however large the page sets them.
   text(svg, "Sidewalk", {
     x: m(SIGN_X - 3.0),
-    y: m(VIEW_H - 0.3),
+    y: m(height - 0.3),
     "text-anchor": "end",
     class: PLAN_LABEL,
     "font-size": 15,
@@ -245,7 +270,7 @@ export function busScene(
     fill: COLORS.navy,
   });
   // A scale bar, 2 m in halves, at the back of the sidewalk where no rider walks.
-  const barY = VIEW_H - 0.3;
+  const barY = height - 0.3;
   for (let i = 0; i < 4; i++) {
     el(
       "rect",

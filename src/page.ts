@@ -7,6 +7,7 @@ import {
   channelFrame,
   channelScene,
   type El,
+  planHeight,
   serialize,
 } from "./scene.ts";
 import {
@@ -79,6 +80,8 @@ interface Item {
   uid: number;
   scenario: Scenario;
   run: Run | null;
+  /** The height its plan is drawn at, m: every bus's the same, so they line up. */
+  height: number;
   parts: Parts | null;
   section: HTMLElement;
   num: HTMLElement;
@@ -154,6 +157,7 @@ function addBus(scenario: Scenario): Item {
     uid: nextUid++,
     scenario,
     run: null,
+    height: 0,
     parts: null,
     section,
     num,
@@ -327,13 +331,15 @@ function changed(fromUrl = false): void {
 }
 
 /** Draws `item`'s run anew, its ids prefixed with its uid. */
-function mountBus(item: Item, run: Run): void {
+function mountBus(item: Item, run: Run, height: number): void {
   const prefix = `b${item.uid}`;
   const scene = busScene(
     run,
     `${run.bus.name}: riders leaving and boarding at a stop`,
     prefix,
+    height,
   );
+  item.height = height;
   mount(item.plan, scene.svg);
   const find = (id: unknown): Element =>
     need(item.plan, `[id="${String(id)}"]`, Element);
@@ -346,12 +352,15 @@ function mountBus(item: Item, run: Run): void {
   };
 }
 
-/** Simulates every bus to the moment the slowest's run ends, and draws those whose runs changed. */
+/** Simulates every bus to the moment the slowest's run ends, and draws those whose runs or plan height changed. */
 function drawAll(): void {
   END = endOf(items.map((i) => i.scenario));
+  const runs = items.map((item) => runOf(item.scenario, END));
+  // Every bus's sidewalk is as deep as the deepest line waiting to board at any of them.
+  const height = planHeight(runs);
   items.forEach((item, n) => {
-    const run = runOf(item.scenario, END);
-    if (run !== item.run) mountBus(item, run);
+    const run = runs[n] as Run;
+    if (run !== item.run || height !== item.height) mountBus(item, run, height);
     const bus = BUSES[item.scenario.bus];
     item.num.textContent = String(n + 1);
     item.title.textContent = bus.name;

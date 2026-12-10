@@ -2,7 +2,7 @@
 // everyone where they belong when the doors close and at the end, and tracks the drawing can trust.
 
 import { describe, expect, test } from "bun:test";
-import { BUS_VIEW, PX } from "./scene.ts";
+import { BUS_VIEW, busScene, PX } from "./scene.ts";
 import {
   alightTime,
   capacityOf,
@@ -1079,5 +1079,101 @@ describe("riders on board", () => {
       }
       expect(r.dwell).toBeCloseTo(dwellOf(s), 9);
     },
+  );
+});
+
+describe("lines waiting to board", () => {
+  // Every policy, and for those that use it every version; the `front` policy's lines don't depend on how riders pay,
+  // which sets only how fast the line moves once the front door's riders getting off are through.
+  const LINES = KEYS.flatMap((key) => [
+    ...VERSIONS.flatMap((version) =>
+      (["offboard", "tap"] as const).map((policy) => ({
+        key,
+        version,
+        fare: { policy } as Fare,
+      })),
+    ),
+    {
+      key,
+      version: VERSIONS[0] as Version,
+      fare: { policy: "front", method: "smartCard" } as Fare,
+    },
+  ]);
+  /** Every boarding count the bus allows, with up to the default stop's 20 riders getting off. */
+  const stops = (key: BusKey, version: Version, fare: Fare): Scenario[] =>
+    Array.from({ length: capacityOf(key) + 1 }, (_, boarding) => {
+      const alighting = Math.min(20, capacityOf(key) - boarding);
+      return {
+        bus: key,
+        onBoard: alighting,
+        alighting,
+        boarding,
+        version,
+        fare,
+      };
+    });
+
+  test.each(LINES)(
+    "$key $fare.policy $version: riders waiting to board stand on the drawn sidewalk, clear of riders getting off",
+    ({ key, version, fare }) => {
+      for (const s of stops(key, version, fare)) {
+        const r = simulate(s, endOf([s]));
+        // The plan as drawn, from the drawing itself: its viewBox, the bus `BEHIND` from its left edge, mirrored,
+        // and its top 0.25 m above the bus; the sidewalk starts at the curb, 0.35 m past the bus's side.
+        const [, , w, h] = String(busScene(r, "").svg.attrs.viewBox)
+          .split(" ")
+          .map(Number);
+        const back = r.bus.length + BEHIND;
+        const front = back - (w as number) / PX;
+        const bottom = (h as number) / PX - 0.25;
+        const curb = r.bus.width + 0.35;
+        // The farthest any waiting rider's shoulders reach each way.
+        let [left, right, top, low] = [
+          Infinity,
+          -Infinity,
+          Infinity,
+          -Infinity,
+        ];
+        for (const tr of r.tracks.filter((t) => t.kind === "on")) {
+          for (let i = 0; i * DT < tr.start && i < tr.x.length; i++) {
+            const x = tr.x[i] as number;
+            const y = tr.y[i] as number;
+            left = Math.min(left, x - RIDER_REACH);
+            right = Math.max(right, x + RIDER_REACH);
+            top = Math.min(top, y - RIDER_REACH);
+            low = Math.max(low, y + RIDER_REACH);
+          }
+        }
+        const at = `${s.boarding} on`;
+        expect(right, at).toBeLessThanOrEqual(back);
+        expect(left, at).toBeGreaterThanOrEqual(front);
+        expect(top, at).toBeGreaterThanOrEqual(curb);
+        expect(low, at).toBeLessThanOrEqual(bottom);
+        // Riders getting off walk away a rider's width, `2 * RIDER_REACH`, center to center, clear of riders waiting:
+        // two riders this far apart don't touch shoulders.
+        const W = r.bus.width;
+        const ons = r.tracks.filter((t) => t.kind === "on");
+        const offs = r.tracks.filter((t) => t.kind === "off");
+        let closest = Infinity;
+        for (let i = 0; i < (r.tracks[0]?.x.length ?? 0); i++) {
+          const waiting = ons.filter((t) => i * DT < t.start);
+          for (const o of offs) {
+            // Walking away: its turn has come, it is off the bus, and it still shows.
+            if (i * DT < o.start || (o.y[i] as number) <= W) continue;
+            if ((o.opacity[i] as number) <= 0) continue;
+            for (const q of waiting)
+              closest = Math.min(
+                closest,
+                Math.hypot(
+                  (o.x[i] as number) - (q.x[i] as number),
+                  (o.y[i] as number) - (q.y[i] as number),
+                ),
+              );
+          }
+        }
+        expect(closest, at).toBeGreaterThanOrEqual(2 * RIDER_REACH);
+      }
+    },
+    120_000,
   );
 });
