@@ -21,6 +21,7 @@ import {
 import {
   BUSES,
   capacityOf,
+  seatsOf,
   endOf,
   type Fare,
   FARE_METHODS,
@@ -253,7 +254,7 @@ function setupFor(item: Item): HTMLElement {
     on.value = String(s.boarding);
     const capacity = capacityOf(s.bus);
     for (const input of [onBoard, off, on]) input.max = String(capacity);
-    holds.textContent = `holds ${capacity}`;
+    holds.textContent = `${seatsOf(s.bus)} seats, ${capacity} in all`;
     fare.value = s.fare.policy;
     if (s.fare.policy === "front") method.value = s.fare.method;
     crowd.value = s.version;
