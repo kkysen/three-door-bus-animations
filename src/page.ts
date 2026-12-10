@@ -1,7 +1,7 @@
 // The bus stop page: any number of buses at the same stop on a shared clock.
 
 import { apply, mount, need, postHeight } from "./dom.ts";
-import { busFrame, busScene, planHeight } from "./scene.ts";
+import { type Arrival, busFrame, busScene, planHeight } from "./scene.ts";
 import {
   clampRiders,
   DEFAULT_METHOD,
@@ -18,6 +18,8 @@ import {
   BUSES,
   capacityOf,
   seatsOf,
+  DOOR_CLOSE,
+  ease,
   endOf,
   type Fare,
   FARE_METHODS,
@@ -90,6 +92,13 @@ function runOf(scenario: Scenario, end: number): Run {
 // The buses shown, the moment their runs end, and the slowest's dwell, which the time bars are scaled to.
 const items: Item[] = [];
 let nextUid = 0;
+// The bus pulls in over `PULL_IN` s, slowing evenly to a stop from `APPROACH` m out, then its doors open over `DOOR_OPEN` s,
+// all before the clock starts: `t` is the page's time, and the stop's is `t - LEAD`.
+const PULL_IN = 3;
+const DOOR_OPEN = DOOR_CLOSE;
+const APPROACH = 12;
+const LEAD = PULL_IN + DOOR_OPEN;
+
 let END = 0;
 let longest = 0;
 let ticks: { tick: HTMLElement; at: number }[] = [];
@@ -445,8 +454,8 @@ function mountBus(item: Item, run: Run, height: number): void {
 
 /** Simulates every bus to the moment the slowest's run ends, and draws those whose runs or plan height changed. */
 function drawAll(): void {
-  END = endOf(items.map((i) => i.scenario));
-  const runs = items.map((item) => runOf(item.scenario, END));
+  END = endOf(items.map((i) => i.scenario)) + LEAD;
+  const runs = items.map((item) => runOf(item.scenario, END - LEAD));
   // Every bus's sidewalk is as deep as the deepest line waiting to board at any of them.
   const height = planHeight(runs);
   items.forEach((item, n) => {
@@ -502,29 +511,38 @@ const pauseButton = need(document, "#pause", HTMLButtonElement);
 const scrub = need(document, "#scrub", HTMLInputElement);
 const scrubOut = need(document, "#scrub-out", HTMLOutputElement);
 
+function arrivalAt(t: number): Arrival {
+  const left = Math.max(0, 1 - t / PULL_IN);
+  return {
+    away: APPROACH * left * left,
+    shut: 1 - ease((t - PULL_IN) / DOOR_OPEN),
+  };
+}
+
 function show(): void {
+  const st = Math.max(0, t - LEAD);
   for (const s of items) {
     if (s.run === null || s.parts === null) continue;
-    const f = busFrame(s.run, t);
+    const f = busFrame(s.run, st, arrivalAt(t));
     const p = s.parts;
     apply(p.bus, f.bus);
     apply(p.ghost, f.ghost);
     p.leaves.forEach((l, i) => apply(l, f.leaves[i] ?? {}));
     p.riders.forEach((r, i) => apply(r, f.riders[i] ?? {}));
     const dwell = s.run.dwell;
-    const upTo = Math.min(t, dwell);
+    const upTo = Math.min(st, dwell);
     s.clock.textContent =
-      t >= dwell
+      st >= dwell
         ? `Doors close at ${dwell.toFixed(1)} s`
         : `${upTo.toFixed(1)} of ${dwell.toFixed(1)} s`;
-    s.clock.classList.toggle("done", t >= dwell);
+    s.clock.classList.toggle("done", st >= dwell);
     const share = (x: number): string =>
       `${longest > 0 ? (x / longest) * 100 : 0}%`;
     s.total.style.width = share(dwell);
     s.fill.style.width = share(upTo);
     s.out.textContent = `${dwell.toFixed(1)} s`;
   }
-  for (const { tick, at } of ticks) tick.hidden = t < at;
+  for (const { tick, at } of ticks) tick.hidden = st < at;
   scrub.value = String(t);
   scrubOut.textContent = `${t.toFixed(1)} s`;
   scrub.setAttribute("aria-valuetext", `${t.toFixed(1)} seconds`);

@@ -529,18 +529,27 @@ export interface BusState {
   riders: RiderState[];
 }
 
-export function busState(run: Run, t: number): BusState {
-  const shut = doorsShutAt(run, t);
+/** The bus pulling in, before the stop's clock starts: how far short of its stop it is, m, and how far shut its doors are. */
+export interface Arrival {
+  away: number;
+  shut: number;
+}
+
+export function busState(run: Run, t: number, arrival?: Arrival): BusState {
+  const away = arrival?.away ?? 0;
+  const shut = Math.max(doorsShutAt(run, t), arrival?.shut ?? 0);
   const drive = driveAt(run, t);
   return {
-    busX: -m(drive),
+    busX: -m(drive) + m(away),
     // The outline fades in over the bus's first 1.5 m, as the bus uncovers it.
     ghost: Math.min(1, drive / 1.5),
     leaves: run.bus.doors.flatMap((d) => [leaf(d, -1, shut), leaf(d, 1, shut)]),
     riders: run.tracks.map((_, i) => {
       const p = poseAt(run, i, t);
+      // The riders getting off are on the bus, so they come in with it.
+      const aboard = run.tracks[i]?.kind === "off" ? away : 0;
       return {
-        x: m(p.x),
+        x: m(p.x + aboard),
         y: m(p.y),
         deg: (p.heading * 180) / Math.PI,
         opacity: p.opacity,
@@ -562,8 +571,8 @@ export interface BusFrame {
   riders: Attrs[];
 }
 
-export function busFrame(run: Run, t: number): BusFrame {
-  const s = busState(run, t);
+export function busFrame(run: Run, t: number, arrival?: Arrival): BusFrame {
+  const s = busState(run, t, arrival);
   return {
     bus: { transform: `translate(${s.busX} 0)` },
     ghost: { opacity: +s.ghost.toFixed(2) },

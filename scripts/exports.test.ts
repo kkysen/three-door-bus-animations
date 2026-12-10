@@ -287,6 +287,36 @@ describe("the bus stop page's buses", () => {
     }
   }, 30_000);
 
+  test("the bus pulls in and opens its doors before the clock starts", async () => {
+    const { page, errors } = await stopPage("?b=xd40.40.20.20.off.s");
+    try {
+      const bus = page.locator("svg [id$='-bus']").first();
+      const shift = async (at: string): Promise<number> => {
+        await page.locator("#scrub").fill(at);
+        const tf = (await bus.getAttribute("transform")) ?? "";
+        return Number(/translate\((-?[\d.]+)/.exec(tf)?.[1]);
+      };
+      const leaves = (): Promise<number> =>
+        page.locator("svg [id$='-bus'] rect[width='0']").count();
+      expect(await shift("0")).toBeGreaterThan(100);
+      expect(await page.locator(".bus .clock").first().textContent()).toMatch(
+        /^0\.0 of/,
+      );
+      const arriving = await shift("2");
+      expect(arriving).toBeGreaterThan(0);
+      expect(arriving).toBeLessThan(await shift("0"));
+      // Doors have opened (4 s) and the clock has not moved.
+      expect(await shift("4")).toBe(0);
+      expect(await page.locator(".bus .clock").first().textContent()).toMatch(
+        /^0\.2 of/,
+      );
+      expect(await leaves()).toBeGreaterThan(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   test("a URL with three buses loads them with its settings", async () => {
     const { page, errors } = await stopPage(
       "?b=xd40.40.20.20.off.s&b=urbino.20.20.20.tap.c&b=urbino.90.10.25.front-cash.s",
