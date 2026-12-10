@@ -1,0 +1,446 @@
+// The simulation's promises: the TCQSM's loads and rates, riders served one at a time per channel,
+// everyone where they belong when the doors close and at the end, and tracks the drawing can trust.
+
+import { describe, expect, test } from "bun:test";
+import { BUS_VIEW, PX } from "./scene.ts";
+import {
+  ALIGHT,
+  ALIGHT_FRONT,
+  BEHIND,
+  BOARD,
+  BUSES,
+  type BusKey,
+  DT,
+  driveAt,
+  endOf,
+  poseAt,
+  RIDER_REACH,
+  type Run,
+  simulate,
+  TAIL,
+  TURN,
+  type Track,
+  VERSIONS,
+  type Version,
+  WALK,
+} from "./sim.ts";
+
+const KEYS: BusKey[] = ["xd40", "urbino"];
+const CASES = KEYS.flatMap((key) =>
+  VERSIONS.map((version) => ({ key, version })),
+);
+
+/** Each run as the page and the exporters make it: both buses simulated to the same end. */
+const runs = new Map<string, Run>();
+function run(key: BusKey, version: Version): Run {
+  const id = `${key} ${version}`;
+  let r = runs.get(id);
+  if (r === undefined) {
+    r = simulate(
+      key,
+      version,
+      endOf(
+        KEYS.map((k) => BUSES[k]),
+        version,
+      ),
+    );
+    runs.set(id, r);
+  }
+  return r;
+}
+
+/** The frame at `t`, s. */
+const frameAt = (t: number): number => Math.round(t / DT);
+
+/** The busiest channel's riders off and on, by the TCQSM's Exhibit 6-49 (4th ed., p. 6-78), of 20 each. */
+const BUSIEST: Record<number, { off: number; on: number }> = {
+  2: { off: 15, on: 12 }, // 75% and 60%
+  6: { off: 5, on: 5 }, // 25% each
+};
+
+/** When each bus's doors close, s: its busiest channel's riders off, then on, at the TCQSM's rates. */
+const DWELL: Record<BusKey, Record<Version, number>> = {
+  xd40: { conservative: 47.25, split: 40.25 },
+  urbino: { conservative: 17.5, split: 14 },
+};
+
+interface Channel {
+  door: number;
+  channel: number;
+  /** Seconds per rider getting off here. */
+  alight: number;
+  off: Track[];
+  on: Track[];
+}
+
+/**
+ * Each channel's riders, door by door, front to back.
+ * This relies on the order `simulate` adds riders in: every channel's riders getting off, channel by channel,
+ * then every channel's riders getting on, in the same order; a change to that order fails loudly here.
+ */
+function channels(r: Run): Channel[] {
+  const out: Channel[] = [];
+  let next = 0;
+  const take = (n: number): Track[] => {
+    const got = r.tracks.slice(next, next + n);
+    next += n;
+    return got;
+  };
+  r.bus.doors.forEach((d, di) => {
+    for (let c = 0; c < d.channels; c++) {
+      const load = r.bus.load[r.version][di]?.[c];
+      if (load === undefined)
+        throw new Error(`no load for door ${di} channel ${c}`);
+      out.push({
+        door: di,
+        channel: c,
+        alight: d.front ? ALIGHT_FRONT : ALIGHT,
+        off: take(load.off),
+        on: [],
+      });
+    }
+  });
+  for (const ch of out) {
+    const load = r.bus.load[r.version][ch.door]?.[ch.channel];
+    ch.on = take(load?.on ?? 0);
+  }
+  expect(next).toBe(r.tracks.length);
+  return out;
+}
+
+/** Where a rider's center crosses the bus's curb-side wall, m from the front, or undefined if it never does. */
+function crossing(tr: Track, wall: number): number | undefined {
+  for (let i = 1; i < tr.y.length; i++) {
+    const a = (tr.y[i - 1] as number) - wall;
+    const b = (tr.y[i] as number) - wall;
+    if (a === 0 || a * b < 0) return tr.x[i - 1] as number;
+  }
+  return undefined;
+}
+
+describe("loads", () => {
+  test.each(CASES)(
+    "$key $version: one per channel, 20 off and 20 on",
+    ({ key, version }) => {
+      const bus = BUSES[key];
+      const load = bus.load[version];
+      expect(load.length).toBe(bus.doors.length);
+      bus.doors.forEach((d, di) => {
+        expect(load[di]?.length).toBe(d.channels);
+      });
+      const all = load.flat();
+      expect(all.reduce((n, l) => n + l.off, 0)).toBe(20);
+      expect(all.reduce((n, l) => n + l.on, 0)).toBe(20);
+    },
+  );
+
+  test.each(CASES)(
+    "$key $version: the busiest channel's shares match Exhibit 6-49",
+    ({ key, version }) => {
+      const bus = BUSES[key];
+      const all = bus.load[version].flat();
+      const expected = BUSIEST[all.length];
+      expect(expected).toBeDefined();
+      expect(Math.max(...all.map((l) => l.off))).toBe(expected?.off ?? -1);
+      expect(Math.max(...all.map((l) => l.on))).toBe(expected?.on ?? -1);
+      // With 6 channels, the other riders spread evenly over the other five.
+      if (all.length === 6) {
+        const offs = all.map((l) => l.off).sort((a, b) => a - b);
+        const ons = all.map((l) => l.on).sort((a, b) => a - b);
+        expect(offs).toEqual([3, 3, 3, 3, 3, 5]);
+        expect(ons).toEqual([3, 3, 3, 3, 3, 5]);
+      }
+    },
+  );
+
+  test.each(KEYS)(
+    "%s: conservative crowds one channel both ways, split two",
+    (key) => {
+      const busiest = (version: Version): { off: number; on: number } => {
+        const all = BUSES[key].load[version].flat();
+        const off = all.map((l) => l.off);
+        const on = all.map((l) => l.on);
+        // The busiest channel is a single one, so which it is means something.
+        const max = (xs: number[]): number => Math.max(...xs);
+        expect(off.filter((x) => x === max(off)).length).toBe(1);
+        expect(on.filter((x) => x === max(on)).length).toBe(1);
+        return { off: off.indexOf(max(off)), on: on.indexOf(max(on)) };
+      };
+      const c = busiest("conservative");
+      expect(c.off).toBe(c.on);
+      const s = busiest("split");
+      expect(s.off).not.toBe(s.on);
+    },
+  );
+});
+
+describe("dwell", () => {
+  test.each(CASES)(
+    "$key $version: the doors close when expected",
+    ({ key, version }) => {
+      expect(run(key, version).dwell).toBeCloseTo(DWELL[key][version], 9);
+    },
+  );
+
+  test.each(VERSIONS)("%s: the three-door bus is quicker", (version) => {
+    expect(run("urbino", version).dwell).toBeLessThan(
+      run("xd40", version).dwell,
+    );
+  });
+
+  test.each(VERSIONS)(
+    "%s: both runs end a few seconds after the slower bus leaves",
+    (version) => {
+      const end = Math.max(...KEYS.map((k) => run(k, version).dwell)) + TAIL;
+      for (const key of KEYS) {
+        const r = run(key, version);
+        expect(r.end).toBeCloseTo(end, 9);
+        for (const tr of r.tracks)
+          expect(tr.x.length).toBe(Math.ceil(end / DT) + 1);
+      }
+    },
+  );
+});
+
+describe("determinism", () => {
+  test.each(CASES)(
+    "$key $version: the same riders every time",
+    ({ key, version }) => {
+      const end = run(key, version).end;
+      // Other runs first, so any state one run leaves behind shows up here.
+      for (const other of CASES) simulate(other.key, other.version, end);
+      const again = simulate(key, version, end);
+      const first = run(key, version);
+      expect(again.dwell).toBe(first.dwell);
+      expect(again.tracks).toEqual(first.tracks);
+    },
+  );
+});
+
+describe("service", () => {
+  test.each(CASES)(
+    "$key $version: each channel lets riders go one at a time, off before on",
+    ({ key, version }) => {
+      const r = run(key, version);
+      let finish = 0;
+      for (const ch of channels(r)) {
+        const offStarts = ch.off.map((tr) => tr.start);
+        const onStarts = ch.on.map((tr) => tr.start);
+        expect(ch.off.every((tr) => tr.kind === "off")).toBe(true);
+        expect(ch.on.every((tr) => tr.kind === "on")).toBe(true);
+        offStarts.forEach((s, k) => {
+          expect(s).toBeCloseTo(k * ch.alight, 9);
+        });
+        const firstOn = ch.off.length * ch.alight;
+        onStarts.forEach((s, k) => {
+          expect(s).toBeCloseTo(firstOn + k * BOARD, 9);
+        });
+        for (const s of [...offStarts, ...onStarts])
+          expect(s).toBeLessThan(r.dwell);
+        finish = Math.max(finish, firstOn + ch.on.length * BOARD);
+      }
+      // The busiest channel's last rider is through just as the doors close.
+      expect(finish).toBeCloseTo(r.dwell, 9);
+    },
+  );
+
+  test.each(CASES)(
+    "$key $version: each rider goes through their own channel's door",
+    ({ key, version }) => {
+      const r = run(key, version);
+      const wall = r.bus.width;
+      for (const ch of channels(r)) {
+        const door = r.bus.doors[ch.door];
+        if (door === undefined) throw new Error(`no door ${ch.door}`);
+        for (const tr of [...ch.off, ...ch.on]) {
+          const x = crossing(tr, wall);
+          expect(x).toBeDefined();
+          const along = (x ?? Number.NaN) - door.x;
+          // Through the door's clear width, shoulders and all.
+          expect(Math.abs(along) + RIDER_REACH).toBeLessThanOrEqual(
+            door.w / 2 + 1e-3,
+          );
+          // At a double door, channel 0 is the half nearer the front.
+          if (door.channels === 2) {
+            expect(Math.sign(along)).toBe(ch.channel === 0 ? -1 : 1);
+          }
+        }
+      }
+    },
+  );
+});
+
+describe("where riders end up", () => {
+  test.each(CASES)(
+    "$key $version: riders getting on are inside when the doors close",
+    ({ key, version }) => {
+      const r = run(key, version);
+      const i = frameAt(r.dwell);
+      for (const tr of r.tracks.filter((t) => t.kind === "on")) {
+        const x = tr.x[i] as number;
+        const y = tr.y[i] as number;
+        expect(x).toBeGreaterThan(0);
+        expect(x).toBeLessThan(r.bus.length);
+        expect(y).toBeGreaterThan(0);
+        // Not just over the threshold: far enough in that the doors close behind their shoulders.
+        expect(y).toBeLessThan(r.bus.width - 0.25);
+      }
+    },
+  );
+
+  test.each(CASES)(
+    "$key $version: at the end, riders off have faded and riders on each have a place",
+    ({ key, version }) => {
+      const r = run(key, version);
+      const last = r.tracks[0]?.x.length ?? 0;
+      expect(last).toBeGreaterThan(0);
+      const at = last - 1;
+      for (const tr of r.tracks.filter((t) => t.kind === "off"))
+        expect(tr.opacity[at]).toBe(0);
+      const places = r.tracks
+        .filter((t) => t.kind === "on")
+        .map((tr) => ({ x: tr.x[at] as number, y: tr.y[at] as number }));
+      expect(places.length).toBe(20);
+      for (const p of places) {
+        expect(p.x - RIDER_REACH).toBeGreaterThan(0);
+        expect(p.x + RIDER_REACH).toBeLessThan(r.bus.length);
+        expect(p.y).toBeGreaterThan(0);
+        expect(p.y).toBeLessThan(r.bus.width);
+      }
+      // No two riders in one place: seats are 0.45 m apart, standing spots 0.5 m.
+      places.forEach((p, a) => {
+        places.slice(a + 1).forEach((q) => {
+          expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThan(0.4);
+        });
+      });
+    },
+  );
+
+  test.each(CASES)(
+    "$key $version: riders stay in the drawing while they show",
+    ({ key, version }) => {
+      const r = run(key, version);
+      // The drawing shows the bus's length from `BEHIND` behind its rear, mirrored, its top `OY` (0.25 m) above the bus.
+      const back = r.bus.length + BEHIND;
+      const front = back - BUS_VIEW.width / PX;
+      const top = -0.25;
+      const bottom = BUS_VIEW.height / PX - 0.25;
+      for (const tr of r.tracks) {
+        for (let i = 0; i < tr.x.length; i++) {
+          if ((tr.opacity[i] as number) <= 0) continue;
+          const x = tr.x[i] as number;
+          const y = tr.y[i] as number;
+          expect(x + RIDER_REACH).toBeLessThanOrEqual(back + 1e-4);
+          expect(x - RIDER_REACH).toBeGreaterThanOrEqual(front);
+          expect(y - RIDER_REACH).toBeGreaterThanOrEqual(top);
+          expect(y + RIDER_REACH).toBeLessThanOrEqual(bottom);
+        }
+      }
+    },
+  );
+});
+
+describe("tracks", () => {
+  test.each(CASES)(
+    "$key $version: finite, walked at walking pace, turned at turning pace",
+    ({ key, version }) => {
+      const r = run(key, version);
+      // Float32 samples of positions up to about 15 m are good to about 1e-6 m.
+      const eps = 1e-4;
+      for (const tr of r.tracks) {
+        for (const series of [tr.x, tr.y, tr.heading, tr.opacity])
+          expect(series.every(Number.isFinite)).toBe(true);
+        for (let i = 1; i < tr.x.length; i++) {
+          const step = Math.hypot(
+            (tr.x[i] as number) - (tr.x[i - 1] as number),
+            (tr.y[i] as number) - (tr.y[i - 1] as number),
+          );
+          expect(step).toBeLessThanOrEqual(WALK * 1.6 * DT + eps);
+          expect(
+            Math.abs((tr.heading[i] as number) - (tr.heading[i - 1] as number)),
+          ).toBeLessThanOrEqual(TURN * DT + eps);
+        }
+      }
+    },
+  );
+
+  test.each(CASES)(
+    "$key $version: riders on stay in view, riders off only fade out",
+    ({ key, version }) => {
+      const r = run(key, version);
+      for (const tr of r.tracks) {
+        if (tr.kind === "on") {
+          expect(tr.opacity.every((o) => o === 1)).toBe(true);
+          continue;
+        }
+        expect(tr.opacity[0]).toBe(1);
+        for (let i = 1; i < tr.opacity.length; i++)
+          expect(tr.opacity[i]).toBeLessThanOrEqual(
+            tr.opacity[i - 1] as number,
+          );
+      }
+    },
+  );
+
+  test.each(CASES)(
+    "$key $version: no rider moves before their turn or waiting rider walks off",
+    ({ key, version }) => {
+      const r = run(key, version);
+      for (const tr of r.tracks) {
+        const i = frameAt(tr.start);
+        // Before their turn, a rider may shuffle up in line, but never crosses the bus's curb-side wall.
+        const side = Math.sign((tr.y[0] as number) - r.bus.width);
+        for (let j = 0; j < i; j++)
+          expect(Math.sign((tr.y[j] as number) - r.bus.width)).toBe(side);
+      }
+    },
+  );
+});
+
+describe("poseAt", () => {
+  test.each(CASES)(
+    "$key $version: matches the samples and moves smoothly between them",
+    ({ key, version }) => {
+      const r = run(key, version);
+      const h = DT / 4;
+      r.tracks.forEach((tr, i) => {
+        for (let k = 0; k < tr.x.length; k += 7) {
+          const t = k * DT;
+          const p = poseAt(r, i, t);
+          const shift = tr.kind === "on" ? driveAt(r, t) : 0;
+          expect(p.x).toBeCloseTo((tr.x[k] as number) - shift, 5);
+          expect(p.y).toBeCloseTo(tr.y[k] as number, 5);
+          expect(p.opacity).toBeCloseTo(tr.opacity[k] as number, 5);
+        }
+        // A quarter step apart, a rider moves no faster than they walk plus the bus drives.
+        for (let t = 0; t < r.end; t += h) {
+          const a = poseAt(r, i, t);
+          const b = poseAt(r, i, t + h);
+          const bus = Math.max(0, driveAt(r, t + h) - driveAt(r, t));
+          expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeLessThanOrEqual(
+            WALK * 1.6 * h + bus + 1e-4,
+          );
+        }
+      });
+    },
+  );
+
+  test("holds the last sample after the end and the first before the start", () => {
+    const r = run("urbino", "conservative");
+    const last = (r.tracks[0]?.x.length ?? 1) - 1;
+    r.tracks.forEach((tr, i) => {
+      const before = poseAt(r, i, -5);
+      expect(before.x).toBeCloseTo(tr.x[0] as number, 5);
+      expect(before.y).toBeCloseTo(tr.y[0] as number, 5);
+      const after = poseAt(r, i, r.end + 5);
+      expect(after.y).toBeCloseTo(tr.y[last] as number, 5);
+      if (tr.kind === "off")
+        expect(after.x).toBeCloseTo(tr.x[last] as number, 5);
+    });
+  });
+
+  test("throws for a rider who is not there", () => {
+    const r = run("xd40", "split");
+    expect(() => poseAt(r, r.tracks.length, 0)).toThrow();
+  });
+});
