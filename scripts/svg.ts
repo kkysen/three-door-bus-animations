@@ -17,9 +17,6 @@ import {
   channelState,
   type El,
   el,
-  FONT,
-  PLAN_LABEL,
-  type RiderState,
   serialize,
   text,
 } from "../src/scene.ts";
@@ -35,12 +32,20 @@ import {
   type Version,
 } from "../src/sim.ts";
 import { fontStyle } from "./font.ts";
-import { animate, type Clock, num, unwrap } from "./smil.ts";
+import {
+  animateBusPlan,
+  animateRider,
+  PAUSE,
+  place,
+  root,
+  stripIds,
+  title,
+} from "../src/export.ts";
+import { animate, type Clock, num } from "../src/smil.ts";
 
 /** How much faster than life the bus stop plays, as the page plays it by default. */
 export const SPEED = 3;
-/** Seconds the last frame holds before the animation starts over. */
-export const PAUSE = 3;
+export { PAUSE };
 /**
  * The still frame, s, this long after the faster bus's doors close:
  * the Urbino pulling away, its outline labeled, while the Xcelsior still loads,
@@ -104,60 +109,12 @@ export const CARD: Layout = {
   legendStep: 190,
 };
 
-/** Sets the size of every one of a bus plan's own labels in `e`. */
-function sizePlanLabels(e: El, size: number): void {
-  if (e.attrs.class === PLAN_LABEL) e.attrs["font-size"] = size;
-  for (const c of e.children)
-    if (typeof c !== "string") sizePlanLabels(c, size);
-}
-
 /** Every piece of text in `e`, to cut the font down to. */
 function texts(e: El): string {
   return e.children.map((c) => (typeof c === "string" ? c : texts(c))).join("");
 }
 
-function stripIds(e: El): void {
-  delete e.attrs.id;
-  for (const c of e.children) if (typeof c !== "string") stripIds(c);
-}
-
-/** Splits a rider into a translated group around a rotated one, so each can be animated on its own. */
-function animateRider(
-  rider: El,
-  clock: Clock,
-  states: RiderState[],
-  still: RiderState,
-): void {
-  const inner = el("g", { transform: `rotate(${num(still.deg)})` });
-  inner.children = rider.children;
-  rider.children = [inner];
-  rider.attrs = { transform: `translate(${num(still.x)} ${num(still.y)})` };
-  if (still.opacity < 1) rider.attrs.opacity = num(still.opacity, 2);
-  animate(rider, clock, {
-    tag: "animateTransform",
-    attributeName: "transform",
-    type: "translate",
-    series: states.map((s) => [s.x, s.y]),
-    tol: 2,
-  });
-  animate(inner, clock, {
-    tag: "animateTransform",
-    attributeName: "transform",
-    type: "rotate",
-    series: unwrap(states.map((s) => s.deg)).map((d) => [d]),
-    tol: 2,
-    digits: 0,
-  });
-  animate(rider, clock, {
-    tag: "animate",
-    attributeName: "opacity",
-    series: states.map((s) => [s.opacity]),
-    tol: 0.03,
-    digits: 2,
-  });
-}
-
-/** One bus plan, animated over `times` (s of the simulation) and set to its still frame, `stillAt` s. */
+/** One bus plan, animated over `simTimes` (s of the simulation) and set to its still frame, `stillAt` s. */
 function busPlan(
   run: Run,
   simTimes: number[],
@@ -169,118 +126,14 @@ function busPlan(
     run,
     `${run.bus.name}: riders leaving and boarding at a stop`,
   );
-  sizePlanLabels(scene.svg, layout.plan);
-  const states = simTimes.map((t) => busState(run, t));
-  const still = busState(run, stillAt);
-  scene.bus.attrs.transform = `translate(${num(still.busX)} 0)`;
-  animate(scene.bus, clock, {
-    tag: "animateTransform",
-    attributeName: "transform",
-    type: "translate",
-    series: states.map((s) => [s.busX, 0]),
-    tol: 0.5,
-  });
-  scene.ghost.attrs.opacity = num(still.ghost, 2);
-  animate(scene.ghost, clock, {
-    tag: "animate",
-    attributeName: "opacity",
-    series: states.map((s) => [s.ghost]),
-    tol: 0.03,
-    digits: 2,
-  });
-  scene.leaves.forEach((leaf, i) => {
-    const at = still.leaves[i];
-    if (at === undefined) return;
-    leaf.attrs.x = num(at.x, 2);
-    leaf.attrs.width = num(at.width, 2);
-    for (const key of ["x", "width"] as const) {
-      animate(leaf, clock, {
-        tag: "animate",
-        attributeName: key,
-        series: states.map((s) => [s.leaves[i]?.[key] ?? 0]),
-        tol: 0.3,
-      });
-    }
-  });
-  scene.riders.forEach((rider, i) => {
-    const at = still.riders[i];
-    if (at === undefined) return;
-    const track = states.map((s) => s.riders[i] ?? at);
-    if (run.tracks[i]?.kind === "off") {
-      animateRider(rider, clock, track, at);
-      return;
-    }
-    // A rider getting on rides in the bus's own group once aboard, so the bus carries them as it pulls away
-    // and their animation need not repeat its every keyframe.
-    const own = (r: RiderState, s: { busX: number }): RiderState => ({
-      ...r,
-      x: r.x - s.busX,
-    });
-    animateRider(
-      rider,
-      clock,
-      track.map((r, k) => own(r, states[k] ?? still)),
-      own(at, still),
-    );
-    scene.layer.children = scene.layer.children.filter((c) => c !== rider);
-    scene.bus.children.push(rider);
-  });
-  return scene.svg;
-}
-
-/** Places a figure's own `svg` at `x`, `y` in another, at its own size. */
-/**
- * Places a figure's own `svg` at `x`, `y` in another, at its own size, clipped to it.
- * As a group, not a nested `svg`: Chromium seeks the animations of a nested `svg` apart from the rest,
- * so seeking the whole figure to a moment, as the video does, left the riders behind.
- */
-function place(svg: El, x: number, y: number, clipId: string): El {
-  const [, , width, height] = String(svg.attrs.viewBox).split(" ").map(Number);
-  if (width === undefined || height === undefined)
-    throw new Error("a placed figure has no size");
-  stripIds(svg);
-  const g = el("g", {
-    transform: `translate(${num(x)} ${num(y)})`,
-    "clip-path": `url(#${clipId})`,
-  });
-  const clip = el("clipPath", { id: clipId }, g);
-  el("rect", { width: num(width), height: num(height) }, clip);
-  g.children.push(...svg.children);
-  return g;
-}
-
-function root(width: number, height: number, label: string): El {
-  const svg = el("svg", {
-    xmlns: "http://www.w3.org/2000/svg",
-    // Text drawn small, as on a phone or in a video, keeps its true spacing, rather than snapped to pixels.
-    "text-rendering": "geometricPrecision",
-    viewBox: `0 0 ${num(width)} ${num(height)}`,
-    width: num(width),
-    height: num(height),
-    role: "img",
-    "aria-label": label,
-  });
-  el("title", {}, svg).children.push(label);
-  el("rect", { width: num(width), height: num(height), fill: "#ffffff" }, svg);
-  return svg;
-}
-
-/** A title: the bus's name, then a detail in a lighter color. */
-function title(
-  parent: El,
-  x: number,
-  y: number,
-  name: string,
-  detail: string,
-  size: number,
-): void {
-  const t = el(
-    "text",
-    { x, y, "font-family": FONT, "font-size": size, fill: COLORS.fg },
-    parent,
+  return animateBusPlan(
+    scene,
+    run,
+    clock,
+    simTimes.map((t) => busState(run, t)),
+    busState(run, stillAt),
+    layout.plan,
   );
-  el("tspan", { "font-weight": 600 }, t).children.push(name);
-  el("tspan", { fill: COLORS.muted }, t).children.push(` · ${detail}`);
 }
 
 /** The legend: what each rider's color means. */

@@ -6,7 +6,7 @@
 // Both play in an `img` in Chromium, Firefox, and Safari, which run neither scripts nor anything else.
 // `typst` ignores both and draws each element's own attributes, which hold the still frame.
 
-import { type El, el } from "../src/scene.ts";
+import { type El, el } from "./scene.ts";
 
 /** One animation's timing: the moments sampled, in seconds of the animation, and how long a loop lasts. */
 export interface Clock {

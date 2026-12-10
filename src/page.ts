@@ -1,6 +1,7 @@
 // The bus stop page: any number of buses at the same stop on a shared clock.
 
 import { apply, mount, need, postHeight } from "./dom.ts";
+import { busesSvg } from "./export.ts";
 import { type Arrival, busFrame, busScene, planHeight } from "./scene.ts";
 import {
   clampRiders,
@@ -689,6 +690,17 @@ need(document, "#add", HTMLButtonElement).addEventListener("click", () => {
   if (last === undefined) return;
   addBus({ ...last.scenario });
   changed();
+});
+
+// The download link builds the animated SVG of the buses as they are now, when it is clicked.
+const download = need(document, "#download-svg", HTMLAnchorElement);
+download.addEventListener("click", () => {
+  const runs = items.flatMap((i) => (i.run === null ? [] : [i.run]));
+  const svg = busesSvg(runs, END, LEAD, arrivalAt, speed);
+  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+  download.href = url;
+  // The click goes on to follow the link, so free the file once it has.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 });
 
 const settings = parseSettings(location.search);

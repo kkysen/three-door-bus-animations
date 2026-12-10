@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { type Browser, chromium, type Page } from "playwright";
 import { dwellOf, endOf, type Scenario, scenarioOf } from "../src/sim.ts";
 import { ffmpegFromFrames, loopSeconds, renderFrames } from "./frames.ts";
-import { num } from "./smil.ts";
+import { num } from "../src/smil.ts";
 import { BUS_STOP_NAME, PAUSE, SPEED } from "./svg.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -373,6 +373,49 @@ describe("the bus stop page's buses", () => {
           .inputValue(),
       ).toBe("conservative");
       expect(await dwellsShown(page)).toEqual(expected.map(shown));
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("the download link saves an animated SVG of every bus shown", async () => {
+    const { page, errors } = await stopPage(
+      "?b=xd40.40.20.20.off.s&b=urbino.20.20.20.tap.c&b=urbino.90.10.25.front-cash.s",
+    );
+    try {
+      const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("link", { name: /Download this animation/ }).click(),
+      ]);
+      expect(download.suggestedFilename()).toBe("bus-stop.svg");
+      const file = join(OUT, "downloaded-bus-stop.svg");
+      await download.saveAs(file);
+      const svg = await Bun.file(file).text();
+      expect(svg.startsWith("<svg")).toBe(true);
+      const view = await browser.newPage();
+      try {
+        await view.goto(pathToFileURL(file).href);
+        const found = await view.evaluate(() => ({
+          parsed: document.documentElement.localName === "svg",
+          // One bus figure, with its own clip, for each bus.
+          buses: document.querySelectorAll("clipPath").length,
+          titles: [...document.querySelectorAll("text")]
+            .map((t) => t.textContent)
+            .filter((t) => / · /.test(t ?? "")).length,
+          smil: document.querySelectorAll("animate, animateTransform").length,
+          looping: [
+            ...document.querySelectorAll("animate, animateTransform"),
+          ].every((a) => a.getAttribute("repeatCount") === "indefinite"),
+        }));
+        expect(found.parsed).toBe(true);
+        expect(found.buses).toBe(3);
+        expect(found.titles).toBe(3);
+        expect(found.smil).toBeGreaterThan(100);
+        expect(found.looping).toBe(true);
+      } finally {
+        await view.close();
+      }
       expect(errors).toEqual([]);
     } finally {
       await page.close();
