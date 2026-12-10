@@ -244,7 +244,7 @@ export function loadsOf(s: Scenario): ChannelLoad[][] {
     on = share(s.boarding, 6, 2, 25);
   } else {
     throw new Error(
-      `${s.bus}: ${channels} channels, but only 2 and 6 have shares in the TCQSM's Exhibit 6-49`,
+      `${s.bus}: ${channels} channels, but only 2 and 6 are modeled yet, of the 2, 3, 4, and 6 in the TCQSM's Exhibit 6-49`,
     );
   }
   let next = 0;
