@@ -48,6 +48,10 @@ export interface Seat extends Point {
   side: boolean; // facing the aisle rather than forward
 }
 
+/** The heading of a rider seated in `seat`: forward, or across the aisle in a side-facing one. */
+export const seatHeading = (seat: Seat, aisle: number): number =>
+  seat.side ? (Math.sign(aisle - seat.y) * Math.PI) / 2 : Math.PI;
+
 /** A wheelchair position, along the street-side or curb-side wall. */
 export interface Zone {
   x0: number;
@@ -1193,10 +1197,7 @@ export function simulate(scenario: Scenario, end: number): Run {
     heading: new Float32Array(frames).fill(heading),
     opacity: new Float32Array(frames).fill(1),
   });
-  for (const s of staySeats)
-    tracks.push(
-      still(s, s.side ? (Math.sign(aisle - s.y) * Math.PI) / 2 : Math.PI),
-    );
+  for (const s of staySeats) tracks.push(still(s, seatHeading(s, aisle)));
   for (const p of stayStanding) tracks.push(still(p, Math.PI));
   const record = (i: number): void => {
     riders.forEach((p, j) => {
@@ -1245,6 +1246,13 @@ export function simulate(scenario: Scenario, end: number): Run {
       if (p.phase === "wait" && p.path.length === 0) {
         p.face =
           p.kind === "on" ? -Math.PI / 2 : Math.atan2(0, p.lane.laneX - p.x);
+      }
+      // Whoever has walked to a seat sits facing the way it does.
+      if (p.kind === "on" && p.phase === "go" && p.path.length === 0) {
+        const seat = bus.seats.find(
+          (s) => s.x === p.dest.x && s.y === p.dest.y,
+        );
+        if (seat !== undefined) p.face = seatHeading(seat, aisle);
       }
       let turn = p.face - p.heading;
       while (turn > Math.PI) turn -= 2 * Math.PI;

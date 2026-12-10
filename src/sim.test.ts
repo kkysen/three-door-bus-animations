@@ -26,6 +26,7 @@ import {
   TWO_WAY,
   BUSIEST_PERCENT,
   poseAt,
+  seatHeading,
   QUEUE_COL,
   QUEUE_FRONT,
   QUEUE_ROW,
@@ -625,6 +626,33 @@ describe("tracks", () => {
         for (let j = 0; j < i; j++)
           expect(Math.sign((tr.y[j] as number) - r.bus.width)).toBe(side);
       }
+    },
+  );
+});
+
+describe("seated riders", () => {
+  test.each(CASES)(
+    "$key $version: end facing the way their seat does",
+    ({ key, version }) => {
+      const r = run(key, version);
+      const bus = BUSES[key];
+      let seated = 0;
+      for (const tr of r.tracks) {
+        const last = tr.x.length - 1;
+        const x = tr.x[last] as number;
+        const y = tr.y[last] as number;
+        const seat = bus.seats.find(
+          (s) => Math.abs(s.x - x) < 1e-3 && Math.abs(s.y - y) < 1e-3,
+        );
+        if (seat === undefined || tr.opacity[last] === 0) continue;
+        seated++;
+        const diff =
+          (tr.heading[last] as number) - seatHeading(seat, bus.width / 2);
+        expect(
+          Math.abs(Math.atan2(Math.sin(diff), Math.cos(diff))),
+        ).toBeLessThan(1e-3);
+      }
+      expect(seated).toBeGreaterThan(0);
     },
   );
 });
