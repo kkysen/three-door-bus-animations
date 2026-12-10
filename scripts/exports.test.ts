@@ -20,9 +20,9 @@ const PAGE = join(PAGE_DIR, "dist", "index.html");
 
 /** Each SVG, and the moment of its animation, s, that its still frame shows. */
 const SVGS = [
-  // `svg.ts`: 4 s after the faster bus's doors close, at 3 times life: 21.5 s, and 18.0 s split.
-  { file: `${BUS_STOP_NAME.conservative}.svg`, still: 21.5 / SPEED },
-  { file: `${BUS_STOP_NAME.split}.svg`, still: 18.0 / SPEED },
+  // `svg.ts`: 4 s after the faster bus's doors close, at 3 times life: 25 s, and 20.8 s split.
+  { file: `${BUS_STOP_NAME.conservative}.svg`, still: 25 / SPEED },
+  { file: `${BUS_STOP_NAME.split}.svg`, still: 20.8 / SPEED },
   // `svg.ts`: 0.6 s into the channels figure, at 2 times life.
   // Its still frame is known not to match the animation; see the test of it below.
   { file: "door-channels.svg", still: 0.6 / 2, stillMismatch: true },
@@ -358,8 +358,8 @@ describe("bus-stop.svg's still frame", () => {
           return t === undefined ? null : Number(getComputedStyle(t).opacity);
         }, label);
       // Each bus's time at the stop, shown once its doors close.
-      expect(await opacity("17.5 s")).toBe(1);
-      expect(await opacity(`${num(47.25)} s`)).toBe(0);
+      expect(await opacity(`${num(21)} s`)).toBe(1);
+      expect(await opacity(`${num(56.7)} s`)).toBe(0);
     } finally {
       await page.close();
     }

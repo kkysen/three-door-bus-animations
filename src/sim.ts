@@ -352,6 +352,18 @@ export interface Run {
   tracks: Track[];
 }
 
+/**
+ * How much longer a channel takes per rider when its flow runs both ways.
+ * The TCQSM (4th ed., Step 5, p. 6-79): "when more than 25% of the passenger flow through a single door channel
+ * is in the opposite direction of the main flow of passengers, increase both boarding and alighting service times by 20%".
+ * The opposite flow is the smaller of the riders off and on, as a share of both.
+ */
+export const TWO_WAY = 1.2;
+export function twoWayFactor(load: ChannelLoad): number {
+  // `4 * min > total` is `min / total > 25%`, without rounding error at exactly 25%.
+  return 4 * Math.min(load.off, load.on) > load.off + load.on ? TWO_WAY : 1;
+}
+
 /** When each bus's doors close: the busiest channel's riders, off then on, at its rates. */
 export function dwellOf(scenario: Scenario): number {
   let dwell = 0;
@@ -360,7 +372,8 @@ export function dwellOf(scenario: Scenario): number {
     for (const load of loads[di] ?? []) {
       dwell = Math.max(
         dwell,
-        load.off * (d.front ? ALIGHT_FRONT : ALIGHT) + load.on * BOARD,
+        (load.off * (d.front ? ALIGHT_FRONT : ALIGHT) + load.on * BOARD) *
+          twoWayFactor(load),
       );
     }
   });
@@ -465,18 +478,20 @@ export function simulate(scenario: Scenario, end: number): Run {
   const firstOn = new Map<Lane, number>();
   for (const lane of lanes) {
     let t = 0;
+    const factor = twoWayFactor(lane.load);
     lane.off.sort(
       (a, b) => Math.abs(a.x - lane.laneX) - Math.abs(b.x - lane.laneX),
     );
     for (const p of lane.off) {
       add("off", lane, 0, { x: p.x, y: p.y }, { x: p.x, y: p.y }, t);
       if (p.y !== aisle) open.push({ seat: { x: p.x, y: p.y }, from: t + 1 });
-      t += lane.door.front ? ALIGHT_FRONT : ALIGHT;
+      t += (lane.door.front ? ALIGHT_FRONT : ALIGHT) * factor;
     }
     firstOn.set(lane, t);
   }
   for (const lane of lanes) {
     let t = firstOn.get(lane) ?? 0;
+    const factor = twoWayFactor(lane.load);
     // Riders getting on take the seats free by the time the first of them boards nearest their channel,
     // then the standing room nearest it, rather than walk the length of the bus through everyone else;
     // the first aboard walks farthest, so none has to pass another still finding a place.
@@ -503,7 +518,7 @@ export function simulate(scenario: Scenario, end: number): Run {
         dest,
         t,
       );
-      t += BOARD;
+      t += BOARD * factor;
     });
   }
   for (const p of riders) {

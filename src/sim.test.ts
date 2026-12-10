@@ -17,6 +17,8 @@ import {
   endOf,
   loadsOf,
   share,
+  twoWayFactor,
+  TWO_WAY,
   BUSIEST_PERCENT,
   poseAt,
   RIDER_REACH,
@@ -58,10 +60,19 @@ const BUSIEST: Record<number, { off: number; on: number }> = {
   6: { off: 5, on: 5 }, // 25% each
 };
 
-/** When each bus's doors close, s: its busiest channel's riders off, then on, at the TCQSM's rates. */
+/**
+ * When each bus's doors close, s: its busiest channel's riders off, then on, at the TCQSM's rates,
+ * 20% slower in a channel where over 25% of the flow is against the main flow (4th ed., Step 5, p. 6-79).
+ * By hand, with 1.75 s per rider and 2.5 s off at the front door:
+ * - `xd40` conservative: front (5 off, 8 on) 26.5 s * 1.2 = 31.8 s; rear (15 off, 12 on) 47.25 s * 1.2 = 56.7 s.
+ * - `xd40` split: front (5 off, 12 on) 33.5 s * 1.2 = 40.2 s; rear (15 off, 8 on) 40.25 s * 1.2 = 48.3 s.
+ * - `urbino` conservative: busiest (5, 5) 17.5 s * 1.2 = 21 s; the others (3, 3) 10.5 s * 1.2 = 12.6 s.
+ * - `urbino` split: (3, 5) and (5, 3) 14 s * 1.2 = 16.8 s; the others 12.6 s.
+ * Every channel has under a quarter of its flow in neither direction, so all are adjusted.
+ */
 const DWELL: Record<BusKey, Record<Version, number>> = {
-  xd40: { conservative: 47.25, split: 40.25 },
-  urbino: { conservative: 17.5, split: 14 },
+  xd40: { conservative: 56.7, split: 48.3 },
+  urbino: { conservative: 21, split: 16.8 },
 };
 
 interface Channel {
@@ -332,6 +343,39 @@ describe("loads", () => {
   );
 });
 
+describe("two-way flow", () => {
+  test("a channel at exactly 25% against the main flow is not adjusted, just above is", () => {
+    expect(twoWayFactor({ off: 3, on: 1 })).toBe(1);
+    expect(twoWayFactor({ off: 1, on: 3 })).toBe(1);
+    expect(twoWayFactor({ off: 30, on: 10 })).toBe(1);
+    expect(twoWayFactor({ off: 7, on: 3 })).toBe(TWO_WAY);
+    expect(twoWayFactor({ off: 11, on: 4 })).toBe(TWO_WAY);
+    expect(twoWayFactor({ off: 5, on: 5 })).toBe(TWO_WAY);
+    expect(twoWayFactor({ off: 5, on: 0 })).toBe(1);
+    expect(twoWayFactor({ off: 0, on: 0 })).toBe(1);
+  });
+
+  test("the dwell follows the rule: 6 off and 2 on in a channel is at 25%, 6 off and 3 on is not", () => {
+    // The `xd40` at 8 off and 4 on: front 2 and 2, rear 6 and 2 (2 of 8 is exactly 25%).
+    const at = {
+      bus: "xd40",
+      alighting: 8,
+      boarding: 4,
+      version: "conservative",
+    } as const;
+    expect(loadsOf(at).flat()).toEqual([
+      { off: 2, on: 2 },
+      { off: 6, on: 2 },
+    ]);
+    // Rear: 8 * 1.75 s, not adjusted; front: (2 * 2.5 + 2 * 1.75) * 1.2 = 10.2 s.
+    expect(dwellOf(at)).toBeCloseTo(14, 9);
+    // One more boarding: rear 6 and 3 is over 25%, so (6 + 3) * 1.75 * 1.2 = 18.9 s.
+    const over = { ...at, boarding: 5 };
+    expect(loadsOf(over).flat()[1]).toEqual({ off: 6, on: 3 });
+    expect(dwellOf(over)).toBeCloseTo(18.9, 9);
+  });
+});
+
 describe("dwell", () => {
   test.each(CASES)(
     "$key $version: the doors close when expected",
@@ -387,16 +431,17 @@ describe("service", () => {
         const onStarts = ch.on.map((tr) => tr.start);
         expect(ch.off.every((tr) => tr.kind === "off")).toBe(true);
         expect(ch.on.every((tr) => tr.kind === "on")).toBe(true);
+        const f = twoWayFactor({ off: ch.off.length, on: ch.on.length });
         offStarts.forEach((s, k) => {
-          expect(s).toBeCloseTo(k * ch.alight, 9);
+          expect(s).toBeCloseTo(k * ch.alight * f, 9);
         });
-        const firstOn = ch.off.length * ch.alight;
+        const firstOn = ch.off.length * ch.alight * f;
         onStarts.forEach((s, k) => {
-          expect(s).toBeCloseTo(firstOn + k * BOARD, 9);
+          expect(s).toBeCloseTo(firstOn + k * BOARD * f, 9);
         });
         for (const s of [...offStarts, ...onStarts])
           expect(s).toBeLessThan(r.dwell);
-        finish = Math.max(finish, firstOn + ch.on.length * BOARD);
+        finish = Math.max(finish, firstOn + ch.on.length * BOARD * f);
       }
       // The busiest channel's last rider is through just as the doors close.
       expect(finish).toBeCloseTo(r.dwell, 9);

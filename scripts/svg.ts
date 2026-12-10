@@ -44,7 +44,7 @@ export const PAUSE = 3;
 /**
  * The still frame, s, this long after the faster bus's doors close:
  * the Urbino pulling away, its outline labeled, while the Xcelsior still loads,
- * at 21.5 s as in the report, and at 18.0 s split.
+ * at 25 s, and at 20.8 s split.
  */
 const STILL_AFTER = 4;
 /** How much faster than life the channels figure plays, as on the page. */
