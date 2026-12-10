@@ -163,24 +163,25 @@
         outline: 3px solid var(--alight);
         outline-offset: 2px;
       }
-      /* The version switch: two options side by side, the chosen one filled, each a target big enough to tap. */
+      /* The version switch: its label, then two options side by side, the chosen one filled, each a target big enough to tap.
+         The floated legend lays out as a flex item beside the options. */
       .version {
         border: 0;
         margin: 0;
         padding: 0;
         min-width: 0;
-        display: grid;
-        gap: 8px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
       }
       .version legend {
+        float: left;
         padding: 0;
-        margin-bottom: 8px;
         font-weight: 600;
       }
       .version .options {
         display: inline-flex;
-        flex-wrap: wrap;
-        justify-self: start;
         border: 1px solid var(--blue);
         border-radius: 4px;
         overflow: hidden;
@@ -198,7 +199,7 @@
       }
       .version label span {
         display: block;
-        padding: 8px 16px;
+        padding: 6px 12px;
         font-weight: 600;
         color: var(--blue);
         background: var(--bg);
@@ -215,6 +216,7 @@
         outline-offset: -3px;
       }
       .version p {
+        flex-basis: 100%;
         margin: 0;
         color: var(--muted);
         max-width: 65ch;
