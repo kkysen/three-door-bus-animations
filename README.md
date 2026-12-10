@@ -24,7 +24,8 @@ make all of these, so they cannot drift apart:
 - `bus-stop.gif` and `bus-stop-split.gif`: the same frames as 810 by 1,013 GIFs, which Google Docs plays;
   `bun run gif [outdir]` renders them.
 
-A push to `main` builds all of them and deploys them to GitHub Pages.
+Every push and pull request builds all of them,
+and a push to `main` deploys them to GitHub Pages.
 None of them is committed.
 
 ## Working on it

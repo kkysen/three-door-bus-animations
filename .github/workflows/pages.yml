@@ -1,18 +1,19 @@
 # Builds the page, the animated SVGs, and the videos and the GIFs of both versions of the bus stop,
-# and deploys them to GitHub Pages.
+# on every push and pull request, and deploys them to GitHub Pages from `main`.
 name: Pages
 
 on:
   push:
-    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions: {}
 
-# One deployment at a time; a newer push waits rather than cancel one in progress.
+# On `main`, a newer push waits rather than cancel a deployment in progress.
+# Elsewhere, a newer push cancels the older run.
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build:
@@ -35,12 +36,14 @@ jobs:
       - run: bun run svg
       - run: bun run mp4
       - run: bun run gif
-      - uses: actions/upload-pages-artifact@v5
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
         with:
           path: dist
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       pages: write
