@@ -474,11 +474,21 @@ function stopAutoReplay(): void {
   }
 }
 
-// Play and Replay play the stop again by itself each time it ends, but with reduced motion, only once.
+/** Whether the stop is playing, counting the hold on its last frame before it plays again. */
+const playing = (): boolean => running || held !== null;
+
+// Replay takes the stop back to its start and leaves it playing or paused as it was:
+// playing, it plays again by itself each time it ends, but with reduced motion, only once.
 need(document, "#play", HTMLButtonElement).addEventListener("click", () => {
+  const was = playing();
   stopAutoReplay();
-  autoReplay = !reduce;
-  replay();
+  if (was) {
+    autoReplay = !reduce;
+    replay();
+  } else {
+    t = 0;
+    show();
+  }
 });
 pauseButton.addEventListener("click", () => {
   if (running || held !== null) {
@@ -546,12 +556,24 @@ function channels(): void {
   requestAnimationFrame(tick);
 }
 
-/** Plays the stop from its start, or, with reduced motion, where nothing moves until asked to, shows it as it ends. */
+/** Whether the page has started the stop once, on load; after that, a change keeps it paused if it was. */
+let started = false;
+
+/**
+ * Plays the stop from its start, or, with reduced motion, where nothing moves until asked to, shows it as it ends.
+ * After the first time, a paused stop stays paused, at its start.
+ */
 function restart(): void {
+  const was = playing();
   stopAutoReplay();
+  const first = !started;
+  started = true;
   if (reduce) {
     running = false;
     t = END;
+    show();
+  } else if (!first && !was) {
+    t = 0;
     show();
   } else {
     autoReplay = true;

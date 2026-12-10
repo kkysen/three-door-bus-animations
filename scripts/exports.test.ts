@@ -226,6 +226,35 @@ describe("index.html's buses", () => {
     }
   }, 30_000);
 
+  test("paused, it stays paused through a setting change and a replay", async () => {
+    // With motion, so the stop plays by itself on load, as it does for most readers.
+    const { page, errors } = await tab();
+    await page.goto(pathToFileURL(PAGE).href, { waitUntil: "load" });
+    try {
+      const pause = page.locator("#pause");
+      const time = (): Promise<string> => page.locator("#scrub").inputValue();
+      await page.waitForTimeout(300);
+      await pause.click();
+      expect(await pause.getAttribute("data-playing")).toBe("false");
+      await page.locator(".bus").nth(0).getByLabel("Fares").selectOption("tap");
+      expect(await pause.getAttribute("data-playing")).toBe("false");
+      expect(await time()).toBe("0");
+      await page.waitForTimeout(300);
+      expect(await time()).toBe("0");
+      await page.locator("#scrub").fill("5");
+      await page.locator("#play").click();
+      expect(await pause.getAttribute("data-playing")).toBe("false");
+      expect(await time()).toBe("0");
+      // Playing, a replay keeps it playing.
+      await pause.click();
+      await page.locator("#play").click();
+      expect(await pause.getAttribute("data-playing")).toBe("true");
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   test("a URL with three buses loads them with its settings", async () => {
     const { page, errors } = await stopPage(
       "?b=xd40.40.20.20.off.c&b=urbino.20.20.20.tap.s&b=urbino.30.10.25.front-cash.c",
