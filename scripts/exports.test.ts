@@ -257,18 +257,18 @@ describe("index.html's buses", () => {
 
   test("a URL with three buses loads them with its settings", async () => {
     const { page, errors } = await stopPage(
-      "?b=xd40.40.20.20.off.c&b=urbino.20.20.20.tap.s&b=urbino.30.10.25.front-cash.c",
+      "?b=xd40.40.20.20.off.c&b=urbino.20.20.20.tap.s&b=urbino.90.10.25.front-cash.c",
     );
     try {
       const expected: Scenario[] = [
         { ...XD40, onBoard: 40 },
         { ...URBINO, version: "split", fare: { policy: "tap" } },
-        // 25 getting on would be over the Urbino's 44 places, so 24.
+        // 25 getting on would be over the Urbino's 97 places, so 17.
         {
           ...URBINO,
-          onBoard: 30,
+          onBoard: 90,
           alighting: 10,
-          boarding: 24,
+          boarding: 17,
           fare: { policy: "front", method: "exactChange" },
         },
       ];
@@ -276,12 +276,12 @@ describe("index.html's buses", () => {
       expect(await buses.count()).toBe(3);
       const third = buses.nth(2);
       expect(await third.getByLabel("Bus").inputValue()).toBe("urbino");
-      expect(await third.getByLabel("Aboard").inputValue()).toBe("30");
+      expect(await third.getByLabel("Aboard").inputValue()).toBe("90");
       expect(await third.getByLabel("Off", { exact: true }).inputValue()).toBe(
         "10",
       );
       expect(await third.getByLabel("On", { exact: true }).inputValue()).toBe(
-        "24",
+        "17",
       );
       expect(await third.getByLabel("Paid by").inputValue()).toBe(
         "exactChange",

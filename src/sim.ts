@@ -75,44 +75,8 @@ export const VERSIONS: Version[] = ["conservative", "split"];
 const pairs = (xs: number[], ys: number[]): Seat[] =>
   xs.flatMap((x) => ys.map((y) => ({ x, y, side: false })));
 
-/** Seats in pairs on both sides of the aisle, clear of the wheels, the doors, the driver, and the wheelchair area. */
-function gridSeats(
-  length: number,
-  W: number,
-  frontAxle: number,
-  rearAxle: number,
-  doors: Door[],
-): Seat[] {
-  const seats: Seat[] = [];
-  const first = doors[0];
-  const blocked = (x: number, side: "street" | "curb"): boolean => {
-    if (Math.abs(x - frontAxle) < 0.75 || Math.abs(x - rearAxle) < 0.75)
-      return true;
-    if (
-      side === "curb" &&
-      doors.some((d) => Math.abs(x - d.x) < d.w / 2 + 0.45)
-    )
-      return true;
-    if (side === "street" && x < 2.0) return true; // driver
-    if (
-      side === "curb" &&
-      first !== undefined &&
-      x < first.x + first.w / 2 + 1.6
-    )
-      return true; // wheelchair area
-    return false;
-  };
-  for (let x = 1.9; x < length - 0.7; x += 0.78) {
-    for (const side of ["street", "curb"] as const) {
-      if (blocked(x, side)) continue;
-      const ys = side === "street" ? [0.32, 0.77] : [W - 0.77, W - 0.32];
-      for (const y of ys) seats.push({ x, y, side: false });
-    }
-  }
-  return seats;
-}
-
 const XD40_W = 2.585;
+const URBINO_W = 2.55;
 // Door centers scaled from the curb-side elevation, Rys. 1, in Solaris's 2008 Urbino 12 driver's manual,
 // a drawing without dimensions whose length, wheelbase, and overhangs match the technical data within 11 mm:
 // 1,416 px long, so 8.475 mm/px, with the door frames' centers 131.5, 741, and 1,220.5 px behind the front.
@@ -172,13 +136,25 @@ export const BUSES: Record<BusKey, Bus> = {
     name: "Solaris Urbino 12",
     detail: "3 doors, 6 channels",
     length: 12.0,
-    width: 2.55,
+    width: URBINO_W,
     frontAxle: 2.7,
     rearAxle: 2.7 + 5.9,
     doors: URBINO_DOORS,
-    seats: gridSeats(12.0, 2.55, 2.7, 2.7 + 5.9, URBINO_DOORS),
+    // No source shows where the seats are, so these places are ours, in the usual Urbino 12 arrangement:
+    // pairs over both wheel arches and between the doors, open floor opposite the middle door,
+    // where Urbinos keep room for a wheelchair or a pram, and a bench five across at the back.
+    seats: [
+      ...pairs([2.45, 3.25, 7.6, 8.4, 9.2, 10.0, 10.8], [0.32, 0.77]),
+      ...pairs(
+        [2.55, 3.35, 4.15, 7.6, 8.4],
+        [URBINO_W - 0.77, URBINO_W - 0.32],
+      ),
+      ...[0.32, 0.77, URBINO_W / 2, URBINO_W - 0.77, URBINO_W - 0.32].map(
+        (y) => ({ x: 11.55, y, side: false }),
+      ),
+    ],
     zones: [],
-    standing: 18, // As many as were drawn along the aisle before, until this bus's seats are sourced too.
+    standing: 68,
     seed: 11,
   },
 };
