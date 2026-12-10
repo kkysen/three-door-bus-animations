@@ -182,7 +182,7 @@ function addBus(scenario: Scenario): Item {
 function summaryOf(s: Scenario): string {
   const riders = `${s.onBoard} aboard, ${s.alighting} off, ${s.boarding} on`;
   if (s.fare.policy === "front")
-    return `${riders} · Front door, ${FARE_METHODS[s.fare.method].label.toLowerCase()}`;
+    return `${riders} · Front-door boarding, ${FARE_METHODS[s.fare.method].label.toLowerCase()}`;
   const fare = FARES.find(([p]) => p === s.fare.policy)?.[1] ?? "";
   return `${riders} · ${fare} · ${s.version === "split" ? "Split" : "Conservative"}`;
 }
@@ -202,8 +202,8 @@ const field = (label: string, control: HTMLElement): HTMLLabelElement =>
 
 const FARES: [Fare["policy"], string][] = [
   ["offboard", "Off-board"],
-  ["tap", "Tap at every door"],
-  ["front", "Front door"],
+  ["tap", "All-door boarding"],
+  ["front", "Front-door boarding"],
 ];
 
 /** `item`'s controls, which change its scenario and redraw the page; sets `item.sync`. */
