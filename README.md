@@ -11,7 +11,8 @@ and split, where those are different channels.
 One simulation, `src/sim.ts`, and one drawing of it, `src/scene.ts`,
 make all of these, so they cannot drift apart:
 
-- `index.html`: the interactive page, with a switch between the versions and a time slider;
+- `index.html`: the interactive page, comparing any number of buses, each with its own riders, fares, and crowding,
+  on one time slider, its settings in its URL;
   `bun run build` writes it, its script inlined, to `dist/index.html`.
 - `bus-stop.svg`, `bus-stop-split.svg`, and `door-channels.svg`: self-contained animated SVGs,
   for an `img`, GitHub's Markdown, and Squarespace,
@@ -27,6 +28,30 @@ make all of these, so they cannot drift apart:
 Every push and pull request builds all of them,
 and a push to `main` deploys them to GitHub Pages.
 None of them is committed.
+
+## The page's settings
+
+The page's URL sets its buses, one `b` per bus, in order,
+each six fields separated by dots:
+
+```
+?b=xd40.20.20.20.off.c&b=urbino.20.20.20.off.c
+```
+
+1. The bus: `xd40`, the New Flyer Xcelsior 40 ft, or `urbino`, the Solaris Urbino 12.
+2. Riders on board as it arrives, including those getting off.
+3. Riders getting off.
+4. Riders getting on.
+5. The fare policy: `off`, fares paid off the bus; `tap`, a reader at every door;
+   or `front-` and the method riders pay by at the front door:
+   `visual`, `ticket`, `cash`, `validator`, `magstripe`, or `smart`.
+6. Where riders crowd: `c`, conservative, or `s`, split; ignored with `front-`.
+
+A field missing or not understood takes its default, `xd40.20.20.20.off.c`,
+and the riders are kept within the bus:
+those getting off at most those on board, and nobody over its capacity.
+With no `b`, the page shows the two buses above.
+Changing a setting on the page rewrites its URL, so it can be copied to share the comparison.
 
 ## Working on it
 
@@ -48,7 +73,10 @@ which build the page and the SVGs into `.scratch/test-exports` and need Chromium
 `bun test src` runs only the simulation's.
 The workflow runs them too, before it builds.
 `bun run shots` screenshots the built page on a desktop and a phone,
-the given numbers of seconds after it loads.
+the given numbers of seconds after it loads,
+and fails if the page scrolls sideways;
+a query string after the page's path, quoted, is passed to it, as in
+`bun run shots 'dist/index.html?b=xd40.40.20.20.off.c' .scratch/shots 4`.
 The SVGs and the video set their text in Yaldevi,
 which `scripts/font.ts` downloads, pinned and checked by its hash,
 into `~/.cache/three-door-bus-animations`.

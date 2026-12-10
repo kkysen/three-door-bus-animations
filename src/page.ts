@@ -12,10 +12,11 @@ import {
 import {
   clampRiders,
   DEFAULT_METHOD,
-  defaultScenarios,
+  formatSearch,
   isBusKey,
   isFareMethod,
   isVersion,
+  parseSettings,
 } from "./settings.ts";
 import {
   BUSES,
@@ -285,9 +286,21 @@ function setupFor(item: Item): HTMLElement {
   return form;
 }
 
-/** Redraws the page after its buses or their settings change, and plays the stop from its start. */
-function changed(): void {
+/**
+ * Redraws the page after its buses or their settings change, and plays the stop from its start,
+ * writing the settings into the URL unless they came from it.
+ */
+function changed(fromUrl = false): void {
   drawAll();
+  if (!fromUrl)
+    history.replaceState(
+      history.state,
+      "",
+      formatSearch(
+        location.search,
+        items.map((i) => i.scenario),
+      ) + location.hash,
+    );
   for (const item of items) item.sync();
   restart();
 }
@@ -540,5 +553,6 @@ need(document, "#add", HTMLButtonElement).addEventListener("click", () => {
 });
 
 channels();
-for (const scenario of defaultScenarios()) addBus(scenario);
-changed();
+const settings = parseSettings(location.search);
+for (const scenario of settings.scenarios) addBus(scenario);
+changed(true);

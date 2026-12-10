@@ -41,3 +41,105 @@ export function clampRiders(s: Scenario): Scenario {
   const boarding = within(s.boarding, capacity - onBoard + alighting);
   return { ...s, onBoard, alighting, boarding };
 }
+
+/** Each fare method's code in a URL. */
+const METHOD_CODES: Record<FareMethod, string> = {
+  inspection: "visual",
+  ticket: "ticket",
+  exactChange: "cash",
+  validator: "validator",
+  magneticCard: "magstripe",
+  smartCard: "smart",
+};
+
+const VERSION_CODES: Record<Version, string> = {
+  conservative: "c",
+  split: "s",
+};
+
+/** `s` as a URL's `b` value: `bus.onBoard.alighting.boarding.fare.crowding`, e.g. `xd40.20.20.20.off.c`. */
+export function formatBus(s: Scenario): string {
+  const fare =
+    s.fare.policy === "offboard"
+      ? "off"
+      : s.fare.policy === "tap"
+        ? "tap"
+        : `front-${METHOD_CODES[s.fare.method]}`;
+  return [
+    s.bus,
+    s.onBoard,
+    s.alighting,
+    s.boarding,
+    fare,
+    VERSION_CODES[s.version],
+  ].join(".");
+}
+
+/** The key in `codes` whose code is `code`, if any. */
+function decode<K extends string>(
+  codes: Record<K, string>,
+  code: string | undefined,
+): K | undefined {
+  return (Object.keys(codes) as K[]).find((k) => codes[k] === code);
+}
+
+/** A URL's `b` value as a scenario, each field missing or not understood taking its default, its riders clamped. */
+export function parseBus(value: string): Scenario {
+  const [bus, onBoard, alighting, boarding, fare, version] = value.split(".");
+  const key = bus !== undefined && isBusKey(bus) ? bus : "xd40";
+  const base = scenarioOf(
+    key,
+    decode(VERSION_CODES, version) ?? "conservative",
+  );
+  const count = (v: string | undefined, d: number): number =>
+    v !== undefined && /^\d+$/.test(v) ? Number(v) : d;
+  const method = fare?.startsWith("front-")
+    ? decode(METHOD_CODES, fare.slice("front-".length))
+    : undefined;
+  return clampRiders({
+    ...base,
+    onBoard: count(onBoard, base.onBoard),
+    alighting: count(alighting, base.alighting),
+    boarding: count(boarding, base.boarding),
+    fare:
+      fare === "tap"
+        ? { policy: "tap" }
+        : fare === "front"
+          ? { policy: "front", method: DEFAULT_METHOD }
+          : method !== undefined
+            ? { policy: "front", method }
+            : { policy: "offboard" },
+  });
+}
+
+/** What a page's URL sets: its buses, whether it is embedded, and whether its controls are hidden. */
+export interface Settings {
+  scenarios: Scenario[];
+  embed: boolean;
+  lock: boolean;
+}
+
+/** The settings in a URL's query string; with no buses given, the default two. */
+export function parseSettings(search: string): Settings {
+  const params = new URLSearchParams(search);
+  const given = params.getAll("b").map(parseBus);
+  return {
+    scenarios: given.length > 0 ? given : defaultScenarios(),
+    embed: params.has("embed"),
+    lock: params.has("lock"),
+  };
+}
+
+/** `search` with its buses set to `scenarios`, its other parameters kept, written readably: `?embed&b=xd40.20.20.20.off.c`. */
+export function formatSearch(search: string, scenarios: Scenario[]): string {
+  const kept = [...new URLSearchParams(search)].filter(([k]) => k !== "b");
+  const parts = [
+    ...kept.map(([k, v]) =>
+      v === ""
+        ? encodeURIComponent(k)
+        : `${encodeURIComponent(k)}=${encodeURIComponent(v)}`,
+    ),
+    ...scenarios.map((s) => `b=${formatBus(s)}`),
+  ];
+  return parts.length > 0 ? `?${parts.join("&")}` : "";
+}
