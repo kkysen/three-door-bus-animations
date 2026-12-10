@@ -7,7 +7,7 @@ import { cp, mkdir, rm, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Browser, chromium, type Page } from "playwright";
-import { endOf, scenarioOf } from "../src/sim.ts";
+import { dwellOf, endOf, type Scenario, scenarioOf } from "../src/sim.ts";
 import { ffmpegFromFrames, loopSeconds, renderFrames } from "./frames.ts";
 import { num } from "./smil.ts";
 import { BUS_STOP_NAME, PAUSE, SPEED } from "./svg.ts";
@@ -143,6 +143,193 @@ describe("index.html", () => {
       expect(second).not.toBe(first);
       expect(errors).toEqual([]);
       expect(external).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+});
+
+/**
+ * A new tab on the built page with `search`, with reduced motion, where the page shows each stop as it ends,
+ * so each bus's clock reads its dwell.
+ */
+async function stopPage(
+  search = "",
+): Promise<{ page: Page; errors: string[] }> {
+  const { page, errors } = await tab();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(pathToFileURL(PAGE).href + search, { waitUntil: "load" });
+  return { page, errors };
+}
+
+/** Each bus's dwell as its clock shows it, s. */
+async function dwellsShown(page: Page): Promise<number[]> {
+  const clocks = await page.locator(".bus .clock").allTextContents();
+  return clocks.map((c) => Number(/([\d.]+) s/.exec(c)?.[1]));
+}
+
+const shown = (s: Scenario): number => Number(dwellOf(s).toFixed(1));
+const XD40 = scenarioOf("xd40", "conservative");
+const URBINO = scenarioOf("urbino", "conservative");
+
+describe("index.html's buses", () => {
+  test("a bus can be added and removed, keeping at least one", async () => {
+    const { page, errors } = await stopPage();
+    try {
+      const buses = page.locator(".bus");
+      const bars = page.locator(".bar");
+      expect(await buses.count()).toBe(2);
+      await page.locator("#add").click();
+      expect(await buses.count()).toBe(3);
+      expect(await bars.count()).toBe(3);
+      // The new bus copies the last one's settings.
+      expect(await dwellsShown(page)).toEqual(
+        [XD40, URBINO, URBINO].map(shown),
+      );
+      await buses.nth(0).getByRole("button", { name: "Remove" }).click();
+      await buses.nth(0).getByRole("button", { name: "Remove" }).click();
+      expect(await buses.count()).toBe(1);
+      expect(await bars.count()).toBe(1);
+      expect(
+        await buses.nth(0).getByRole("button", { name: "Remove" }).isDisabled(),
+      ).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("changing a bus's setting changes its dwell and the URL", async () => {
+    const { page, errors } = await stopPage();
+    try {
+      const first = page.locator(".bus").nth(0);
+      await first.getByLabel("Fares").selectOption("front");
+      const front: Scenario = {
+        ...XD40,
+        fare: { policy: "front", method: "smartCard" },
+      };
+      expect(await dwellsShown(page)).toEqual([front, URBINO].map(shown));
+      expect(new URL(page.url()).searchParams.getAll("b")).toEqual([
+        "xd40.20.20.20.front-smart.c",
+        "urbino.20.20.20.off.c",
+      ]);
+      await first.getByLabel("On", { exact: true }).fill("30");
+      await first.getByLabel("On", { exact: true }).press("Enter");
+      const more = { ...front, boarding: 30 };
+      expect(await dwellsShown(page)).toEqual([more, URBINO].map(shown));
+      expect(new URL(page.url()).searchParams.getAll("b")[0]).toBe(
+        "xd40.20.20.30.front-smart.c",
+      );
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("a URL with three buses loads them with its settings", async () => {
+    const { page, errors } = await stopPage(
+      "?b=xd40.40.20.20.off.c&b=urbino.20.20.20.tap.s&b=urbino.30.10.25.front-cash.c",
+    );
+    try {
+      const expected: Scenario[] = [
+        { ...XD40, onBoard: 40 },
+        { ...URBINO, version: "split", fare: { policy: "tap" } },
+        // 25 getting on would be over the Urbino's 44 places, so 24.
+        {
+          ...URBINO,
+          onBoard: 30,
+          alighting: 10,
+          boarding: 24,
+          fare: { policy: "front", method: "exactChange" },
+        },
+      ];
+      const buses = page.locator(".bus");
+      expect(await buses.count()).toBe(3);
+      const third = buses.nth(2);
+      expect(await third.getByLabel("Bus").inputValue()).toBe("urbino");
+      expect(await third.getByLabel("Aboard").inputValue()).toBe("30");
+      expect(await third.getByLabel("Off", { exact: true }).inputValue()).toBe(
+        "10",
+      );
+      expect(await third.getByLabel("On", { exact: true }).inputValue()).toBe(
+        "24",
+      );
+      expect(await third.getByLabel("Paid by").inputValue()).toBe(
+        "exactChange",
+      );
+      expect(await third.getByLabel("Crowding").isHidden()).toBe(true);
+      expect(await buses.nth(1).getByLabel("Crowding").inputValue()).toBe(
+        "split",
+      );
+      expect(await dwellsShown(page)).toEqual(expected.map(shown));
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("a URL's values not understood fall back to defaults", async () => {
+    const { page, errors } = await stopPage("?b=bendy.x.999.-3.free.q");
+    try {
+      expect(await dwellsShown(page)).toEqual([shown(XD40)]);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("embed hides the notes but not the buses", async () => {
+    const { page, errors } = await stopPage("?embed");
+    try {
+      expect(await page.locator(".notes").first().isHidden()).toBe(true);
+      expect(await page.locator("#channels").isHidden()).toBe(true);
+      expect(await page.locator("h1").first().isHidden()).toBe(true);
+      expect(await page.locator(".bus").first().isVisible()).toBe(true);
+      expect(await page.locator(".setup").first().isVisible()).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("lock hides the controls", async () => {
+    const { page, errors } = await stopPage("?embed&lock");
+    try {
+      expect(await page.locator(".setup").first().isHidden()).toBe(true);
+      expect(await page.locator("#add").isHidden()).toBe(true);
+      expect(await page.locator(".summary").first().isVisible()).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("in a frame, it posts its height to the page around it", async () => {
+    const host = join(PAGE_DIR, "host.html");
+    await Bun.write(
+      host,
+      `<!doctype html><body style="margin:0"><iframe src="dist/index.html?embed&b=xd40.20.20.20.off.c" style="width:600px;border:0"></iframe>
+<script>
+  window.heights = [];
+  addEventListener("message", (e) => window.heights.push(e.data));
+</script></body>`,
+    );
+    const { page, errors } = await tab();
+    try {
+      await page.goto(pathToFileURL(host).href, { waitUntil: "load" });
+      await page.waitForFunction(
+        () => (window as unknown as { heights: unknown[] }).heights.length > 0,
+      );
+      const heights = await page.evaluate(
+        () => (window as unknown as { heights: unknown[] }).heights,
+      );
+      const last = heights.at(-1);
+      expect(last).toMatchObject({ type: "three-door-bus:height" });
+      const height = (last as { height: unknown }).height;
+      expect(typeof height).toBe("number");
+      // One bus with its controls and the time bars, at 600 px wide.
+      expect(height).toBeGreaterThan(300);
+      expect(errors).toEqual([]);
     } finally {
       await page.close();
     }
