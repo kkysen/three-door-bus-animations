@@ -10,10 +10,12 @@
     "mp4": "bun scripts/mp4.ts",
     "gif": "bun scripts/gif.ts",
     "fmt": "bun fmt",
-    "fmt:check": "bun fmt --check"
+    "fmt:check": "bun fmt --check",
+    "lint": "oxlint src scripts"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
+    "oxlint": "1.97.0",
     "playwright": "1.65.1",
     "subset-font": "2.10.0"
   }
