@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "bun scripts/build.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check",
     "shots": "bun scripts/shots.ts",
     "svg": "bun scripts/svg.ts",
     "mp4": "bun scripts/mp4.ts",
@@ -13,7 +13,6 @@
   "devDependencies": {
     "@types/bun": "1.4.5",
     "playwright": "1.65.1",
-    "subset-font": "2.10.0",
-    "typescript": "7.0.2"
+    "subset-font": "2.10.0"
   }
 }
