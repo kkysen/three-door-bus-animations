@@ -184,7 +184,7 @@ function summaryOf(s: Scenario): string {
   if (s.fare.policy === "front")
     return `${riders} · Front-door boarding, ${FARE_METHODS[s.fare.method].label.toLowerCase()}`;
   const fare = FARES.find(([p]) => p === s.fare.policy)?.[1] ?? "";
-  return `${riders} · ${fare} · ${s.version === "split" ? "Split" : "Conservative"}`;
+  return `${riders} · ${fare} · ${s.version === "split" ? "Split on/off" : "Same on/off"}`;
 }
 
 /** A dropdown of `options`, each a value and its label. */
@@ -221,11 +221,11 @@ function setupFor(item: Item): HTMLElement {
   );
   method.value = DEFAULT_METHOD;
   const crowd = select([
-    ["conservative", "Conservative"],
-    ["split", "Split"],
+    ["conservative", "Same on/off"],
+    ["split", "Split on/off"],
   ]);
   const methodField = field("Paid by", method);
-  const crowdField = field("Crowding", crowd);
+  const crowdField = field("Busiest channel", crowd);
   const remove = h(
     "button",
     { type: "button", className: "secondary remove" },

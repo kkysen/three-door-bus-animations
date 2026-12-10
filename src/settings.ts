@@ -21,9 +21,9 @@ export const isFareMethod = (v: string): v is FareMethod =>
 /** The method a bus pays by when its fare policy is first set to `front`. */
 export const DEFAULT_METHOD: FareMethod = "smartCard";
 
-/** The buses the page shows with no settings given: today's two, conservative. */
+/** The buses the page shows with no settings given: today's two, split. */
 export const defaultScenarios = (): Scenario[] =>
-  (["xd40", "urbino"] as const).map((bus) => scenarioOf(bus, "conservative"));
+  (["xd40", "urbino"] as const).map((bus) => scenarioOf(bus, "split"));
 
 /** `v` as a whole number from 0 to `max`, 0 if it is not a number. */
 function within(v: number, max: number): number {
@@ -87,10 +87,7 @@ function decode<K extends string>(
 export function parseBus(value: string): Scenario {
   const [bus, onBoard, alighting, boarding, fare, version] = value.split(".");
   const key = bus !== undefined && isBusKey(bus) ? bus : "xd40";
-  const base = scenarioOf(
-    key,
-    decode(VERSION_CODES, version) ?? "conservative",
-  );
+  const base = scenarioOf(key, decode(VERSION_CODES, version) ?? "split");
   const count = (v: string | undefined, d: number): number =>
     v !== undefined && /^\d+$/.test(v) ? Number(v) : d;
   const method = fare?.startsWith("front-")

@@ -4,14 +4,14 @@ Animations of how a third door speeds up a bus stop:
 the same stop, 20 riders off and 20 on,
 at a two-door New Flyer Xcelsior 40 ft and a three-door Solaris Urbino 12,
 timed by the TCQSM's rates for all-door boarding with fares paid off the bus.
-It comes in two versions:
-conservative, where one channel is the busiest both for getting off and for getting on,
-and split, where those are different channels.
+Its busiest channel comes two ways:
+same on/off, where one channel is the busiest both for getting off and for getting on,
+and split on/off, where those are different channels.
 
 One simulation, `src/sim.ts`, and one drawing of it, `src/scene.ts`,
 make all of these, so they cannot drift apart:
 
-- `index.html`: the interactive page, comparing any number of buses, each with its own riders, fares, and crowding,
+- `index.html`: the interactive page, comparing any number of buses, each with its own riders, fares, and busiest channel,
   on one time slider, its settings in its URL;
   `bun run build` writes it, its script inlined, to `dist/index.html`.
 - `bus-stop.svg`, `bus-stop-split.svg`, and `door-channels.svg`: self-contained animated SVGs,
@@ -45,9 +45,9 @@ each six fields separated by dots:
 5. The fare policy: `off`, fares paid off the bus; `tap`, a reader at every door;
    or `front-` and the method riders pay by at the front door:
    `visual`, `ticket`, `cash`, `validator`, `magstripe`, or `smart`.
-6. Where riders crowd: `c`, conservative, or `s`, split; ignored with `front-`.
+6. The busiest channel: `c`, same on/off, or `s`, split on/off; ignored with `front-`.
 
-A field missing or not understood takes its default, `xd40.20.20.20.off.c`,
+A field missing or not understood takes its default, `xd40.20.20.20.off.s`,
 and the riders are kept within the bus:
 those getting off at most those on board, and nobody over its capacity.
 With no `b`, the page shows the two buses above.

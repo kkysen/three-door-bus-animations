@@ -169,8 +169,8 @@ async function dwellsShown(page: Page): Promise<number[]> {
 }
 
 const shown = (s: Scenario): number => Number(dwellOf(s).toFixed(1));
-const XD40 = scenarioOf("xd40", "conservative");
-const URBINO = scenarioOf("urbino", "conservative");
+const XD40 = scenarioOf("xd40", "split");
+const URBINO = scenarioOf("urbino", "split");
 
 describe("index.html's buses", () => {
   test("a bus can be added and removed, keeping at least one", async () => {
@@ -210,15 +210,15 @@ describe("index.html's buses", () => {
       };
       expect(await dwellsShown(page)).toEqual([front, URBINO].map(shown));
       expect(new URL(page.url()).searchParams.getAll("b")).toEqual([
-        "xd40.20.20.20.front-smart.c",
-        "urbino.20.20.20.off.c",
+        "xd40.20.20.20.front-smart.s",
+        "urbino.20.20.20.off.s",
       ]);
       await first.getByLabel("On", { exact: true }).fill("30");
       await first.getByLabel("On", { exact: true }).press("Enter");
       const more = { ...front, boarding: 30 };
       expect(await dwellsShown(page)).toEqual([more, URBINO].map(shown));
       expect(new URL(page.url()).searchParams.getAll("b")[0]).toBe(
-        "xd40.20.20.30.front-smart.c",
+        "xd40.20.20.30.front-smart.s",
       );
       expect(errors).toEqual([]);
     } finally {
@@ -257,12 +257,12 @@ describe("index.html's buses", () => {
 
   test("a URL with three buses loads them with its settings", async () => {
     const { page, errors } = await stopPage(
-      "?b=xd40.40.20.20.off.c&b=urbino.20.20.20.tap.s&b=urbino.90.10.25.front-cash.c",
+      "?b=xd40.40.20.20.off.s&b=urbino.20.20.20.tap.c&b=urbino.90.10.25.front-cash.s",
     );
     try {
       const expected: Scenario[] = [
         { ...XD40, onBoard: 40 },
-        { ...URBINO, version: "split", fare: { policy: "tap" } },
+        { ...URBINO, version: "conservative", fare: { policy: "tap" } },
         // 25 getting on would be over the Urbino's 97 places, so 17.
         {
           ...URBINO,
@@ -275,7 +275,9 @@ describe("index.html's buses", () => {
       const buses = page.locator(".bus");
       expect(await buses.count()).toBe(3);
       const third = buses.nth(2);
-      expect(await third.getByLabel("Bus").inputValue()).toBe("urbino");
+      expect(await third.getByLabel(/^Bus(?!iest)/).inputValue()).toBe(
+        "urbino",
+      );
       expect(await third.getByLabel("Aboard").inputValue()).toBe("90");
       expect(await third.getByLabel("Off", { exact: true }).inputValue()).toBe(
         "10",
@@ -286,10 +288,10 @@ describe("index.html's buses", () => {
       expect(await third.getByLabel("Paid by").inputValue()).toBe(
         "exactChange",
       );
-      expect(await third.getByLabel("Crowding").isHidden()).toBe(true);
-      expect(await buses.nth(1).getByLabel("Crowding").inputValue()).toBe(
-        "split",
-      );
+      expect(await third.getByLabel("Busiest channel").isHidden()).toBe(true);
+      expect(
+        await buses.nth(1).getByLabel("Busiest channel").inputValue(),
+      ).toBe("conservative");
       expect(await dwellsShown(page)).toEqual(expected.map(shown));
       expect(errors).toEqual([]);
     } finally {
