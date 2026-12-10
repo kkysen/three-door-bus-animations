@@ -50,7 +50,7 @@ function run(key: BusKey, version: Version): Run {
 /** The frame at `t`, s. */
 const frameAt = (t: number): number => Math.round(t / DT);
 
-/** The busiest channel's riders off and on, by the TCQSM's Exhibit 6-49 (4th ed., p. 6-78), of 20 each. */
+/** The busiest channel's riders off and on, by the TCQSM's Exhibit 6-58 (3rd ed., p. 6-68), of 20 each. */
 const BUSIEST: Record<number, { off: number; on: number }> = {
   2: { off: 15, on: 12 }, // 75% and 60%
   6: { off: 5, on: 5 }, // 25% each
@@ -233,7 +233,7 @@ describe("loads", () => {
   );
 
   test.each(CASES)(
-    "$key $version: the busiest channel's shares match Exhibit 6-49",
+    "$key $version: the busiest channel's shares match Exhibit 6-58",
     ({ key, version }) => {
       const all = loadsOf(scenarioOf(key, version)).flat();
       const expected = BUSIEST[all.length];

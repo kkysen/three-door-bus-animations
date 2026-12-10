@@ -61,7 +61,7 @@ export interface Bus {
 export type BusKey = "xd40" | "urbino";
 
 /**
- * Which channels riders crowd, by the TCQSM's Exhibit 6-49 (4th ed., p. 6-78),
+ * Which channels riders crowd, by the TCQSM's Exhibit 6-58 (3rd ed., p. 6-68),
  * where the busiest channel takes 60% of riders on and 75% off with 2 channels, and 25% of each with 6:
  * - `conservative`: the busiest channel for getting on is also the busiest for getting off,
  *   which, the TCQSM says, "produces a conservative result";
@@ -216,7 +216,7 @@ function share(
 }
 
 /**
- * Riders off and on, per door and per channel, from the TCQSM's Exhibit 6-49 (4th ed., p. 6-78),
+ * Riders off and on, per door and per channel, from the TCQSM's Exhibit 6-58 (3rd ed., p. 6-68),
  * where the busiest channel takes 60% of riders on and 75% off with 2 channels, and 25% of each with 6.
  * The other riders spread evenly over the other channels,
  * as the note to the exhibit divides boarding riders among the remaining channels.
@@ -244,7 +244,7 @@ export function loadsOf(s: Scenario): ChannelLoad[][] {
     on = share(s.boarding, 6, 2, 25);
   } else {
     throw new Error(
-      `${s.bus}: ${channels} channels, but only 2 and 6 have shares in the TCQSM's Exhibit 6-49`,
+      `${s.bus}: ${channels} channels, but only 2 and 6 are modeled yet, of the 2, 3, 4, and 6 in the TCQSM's Exhibit 6-58`,
     );
   }
   let next = 0;
