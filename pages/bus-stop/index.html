@@ -11,58 +11,8 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Yaldevi:wght@400;500;600;700&display=swap"
     />
+    <!-- common.css -->
     <style>
-      /* Layout: one column, two to-scale bus plans stacked so their stop clocks line up. Yaldevi, ETA blues on white. */
-      :root {
-        --bg: #ffffff;
-        --fg: #000516;
-        --muted: #5b6478;
-        --rule: #dfe3ec;
-        --blue: #0032d4;
-        --navy: #000e80;
-        --alight: #e8892b;
-        --board: #0032d4;
-        --alight-head: #a8560f;
-        --board-head: #001466;
-        --body: #f3f5fa;
-        --seat: #c9d1e3;
-        --walk: #e9e7e1;
-        --road: #c8ccd4;
-        --font: "Yaldevi", "Segoe UI", system-ui, sans-serif;
-        color-scheme: light;
-      }
-      body {
-        margin: 0;
-        background: var(--bg);
-        color: var(--fg);
-        font-family: var(--font);
-        font-size: 16px;
-      }
-      main {
-        max-width: 960px;
-        margin: 0 auto;
-        padding-block: 32px 48px;
-        padding-left: max(16px, env(safe-area-inset-left, 0px));
-        padding-right: max(16px, env(safe-area-inset-right, 0px));
-        display: grid;
-        gap: 24px;
-      }
-      h1 {
-        font-size: 1.75rem;
-        font-weight: 700;
-        color: var(--navy);
-        margin: 0;
-        text-wrap: balance;
-      }
-      .lede {
-        margin: 6px 0 0;
-        color: var(--muted);
-        max-width: 65ch;
-        line-height: 1.5;
-      }
-      ul.lede {
-        padding-left: 1.25em;
-      }
       .controls {
         display: flex;
         flex-wrap: wrap;
@@ -325,15 +275,11 @@
       .more {
         margin-top: -8px;
       }
-      /* Embedded, only the comparison shows; locked, each bus's settings show in words, not as controls. */
-      .embed .page-only,
+      /* Locked, each bus's settings show in words, not as controls. */
       .summary,
       .lock .setup,
       .lock .more {
         display: none;
-      }
-      .embed main {
-        padding-block: 8px;
       }
       .lock .summary {
         display: block;
@@ -451,23 +397,6 @@
         margin: 0 0 6px;
         padding: 0;
         list-style: none;
-      }
-      .channels {
-        display: grid;
-        gap: 12px;
-        border-top: 1px solid var(--rule);
-        padding-top: 24px;
-      }
-      /* As wide as draws its titles at about the page's text size. */
-      #channels svg {
-        max-width: 600px;
-        min-width: 0;
-      }
-      .notes-inline {
-        font-size: 0.85rem;
-        color: var(--muted);
-        margin: 0;
-        max-width: 80ch;
       }
       .tbd {
         background: #fff2cc;
@@ -625,40 +554,20 @@
         </p>
       </div>
 
-      <section class="channels page-only" id="channels">
-        <div>
-          <h1>Door channels</h1>
-          <p class="lede">
-            A channel is a path through a door for one person at a time. A door
-            under 1 m wide has one, and a door 1 to 1.6 m wide has two, so it
-            moves twice as many riders, whichever way they go.
-          </p>
-        </div>
-        <div class="plan"></div>
-        <p class="notes-inline">
-          One rider every 1.75 s per channel, the TCQSM's time for getting off
-          at a rear door or getting on with fares paid off the bus. Riders are
-          drawn about 0.5 m across, at 2× speed.
-        </p>
-      </section>
       <footer class="notes page-only">
         <p><strong>Downloads</strong></p>
         <ul class="downloads">
           <li>
             Bus stop, conservative:
-            <a href="bus-stop.svg">animated SVG</a>,
-            <a href="bus-stop.gif">GIF</a>,
-            <a href="bus-stop.mp4">video</a>
+            <a href="../bus-stop.svg">animated SVG</a>,
+            <a href="../bus-stop.gif">GIF</a>,
+            <a href="../bus-stop.mp4">video</a>
           </li>
           <li>
             Bus stop, split:
-            <a href="bus-stop-split.svg">animated SVG</a>,
-            <a href="bus-stop-split.gif">GIF</a>,
-            <a href="bus-stop-split.mp4">video</a>
-          </li>
-          <li>
-            Door channels:
-            <a href="door-channels.svg">animated SVG</a>
+            <a href="../bus-stop-split.svg">animated SVG</a>,
+            <a href="../bus-stop-split.gif">GIF</a>,
+            <a href="../bus-stop-split.mp4">video</a>
           </li>
         </ul>
         <p>The videos are 1080 by 1350.</p>

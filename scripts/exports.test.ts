@@ -3,7 +3,7 @@
 // Slow next to `src/sim.test.ts`; `bun test scripts` runs these alone.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cp, mkdir, rm, symlink } from "node:fs/promises";
+import { mkdir, rm, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Browser, chromium, type Page } from "playwright";
@@ -16,7 +16,9 @@ const ROOT = resolve(import.meta.dir, "..");
 const OUT = join(ROOT, ".scratch", "test-exports");
 const PAGE_DIR = join(OUT, "page");
 const SVG_DIR = join(OUT, "svg");
-const PAGE = join(PAGE_DIR, "dist", "index.html");
+const PAGE = join(PAGE_DIR, "dist", "bus-stop", "index.html");
+const CHANNELS_PAGE = join(PAGE_DIR, "dist", "door-channels", "index.html");
+const ROOT_PAGE = join(PAGE_DIR, "dist", "index.html");
 
 /** Each SVG, and the moment of its animation, s, that its still frame shows. */
 const SVGS = [
@@ -48,8 +50,8 @@ async function run(args: string[], cwd: string): Promise<void> {
 beforeAll(async () => {
   await rm(OUT, { recursive: true, force: true });
   await mkdir(PAGE_DIR, { recursive: true });
-  // `scripts/build.ts` writes `dist/index.html` under its working directory, from `index.html` and `src/` there.
-  await cp(join(ROOT, "index.html"), join(PAGE_DIR, "index.html"));
+  // `scripts/build.ts` writes `dist/` under its working directory, from `pages/` and `src/` there.
+  await symlink(join(ROOT, "pages"), join(PAGE_DIR, "pages"), "dir");
   await symlink(join(ROOT, "src"), join(PAGE_DIR, "src"), "dir");
   const [, , launched] = await Promise.all([
     run([join(ROOT, "scripts", "build.ts")], PAGE_DIR),
@@ -97,7 +99,7 @@ async function tab(): Promise<{
 const tags = (html: string, tag: string): string[] =>
   html.match(new RegExp(`<${tag}\\b[^>]*>`, "gi")) ?? [];
 
-describe("index.html", () => {
+describe("the bus stop page", () => {
   test("its script is inlined", async () => {
     const html = await Bun.file(PAGE).text();
     expect(tags(html, "script").filter((t) => /\bsrc=/i.test(t))).toEqual([]);
@@ -172,7 +174,7 @@ const shown = (s: Scenario): number => Number(dwellOf(s).toFixed(1));
 const XD40 = scenarioOf("xd40", "split");
 const URBINO = scenarioOf("urbino", "split");
 
-describe("index.html's buses", () => {
+describe("the bus stop page's buses", () => {
   test("a bus can be added and removed, keeping at least one", async () => {
     const { page, errors } = await stopPage();
     try {
@@ -339,7 +341,6 @@ describe("index.html's buses", () => {
     const { page, errors } = await stopPage("?embed");
     try {
       expect(await page.locator(".notes").first().isHidden()).toBe(true);
-      expect(await page.locator("#channels").isHidden()).toBe(true);
       expect(await page.locator("h1").first().isHidden()).toBe(true);
       expect(await page.locator(".bus").first().isVisible()).toBe(true);
       expect(await page.locator(".setup").first().isVisible()).toBe(true);
@@ -365,7 +366,7 @@ describe("index.html's buses", () => {
     const host = join(PAGE_DIR, "host.html");
     await Bun.write(
       host,
-      `<!doctype html><body style="margin:0"><iframe src="dist/index.html?embed&b=xd40.20.20.20.off.c" style="width:600px;border:0"></iframe>
+      `<!doctype html><body style="margin:0"><iframe src="dist/bus-stop/index.html?embed&b=xd40.20.20.20.off.c" style="width:600px;border:0"></iframe>
 <script>
   window.heights = [];
   addEventListener("message", (e) => window.heights.push(e.data));
@@ -386,6 +387,75 @@ describe("index.html's buses", () => {
       expect(typeof height).toBe("number");
       // One bus with its controls and the time bars, at 600 px wide.
       expect(height).toBeGreaterThan(300);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+});
+
+describe("the root page", () => {
+  test("it links to both pages", async () => {
+    const html = await Bun.file(ROOT_PAGE).text();
+    expect(html).toContain("Three Doors Open: A Busy Stop");
+    expect(html).toMatch(/<a\s+href="bus-stop\/"/);
+    expect(html).toMatch(/<a\s+href="door-channels\/"/);
+    expect(await Bun.file(PAGE).exists()).toBe(true);
+    expect(await Bun.file(CHANNELS_PAGE).exists()).toBe(true);
+  });
+});
+
+describe("the door channels page", () => {
+  test("it loads with no errors and its riders move", async () => {
+    const { page, errors, external } = await tab();
+    try {
+      await page.goto(pathToFileURL(CHANNELS_PAGE).href, {
+        waitUntil: "load",
+      });
+      const drawn = (): Promise<string> =>
+        page.evaluate(
+          () => document.querySelector("#channels svg")?.outerHTML ?? "",
+        );
+      await page.waitForTimeout(500);
+      const first = await drawn();
+      expect(first.length).toBeGreaterThan(1000);
+      await page.waitForTimeout(1000);
+      expect(await drawn()).not.toBe(first);
+      expect(await page.locator("h1").isVisible()).toBe(true);
+      expect(errors).toEqual([]);
+      expect(external).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("embed hides the title, and in a frame it posts its height", async () => {
+    const host = join(PAGE_DIR, "channels-host.html");
+    await Bun.write(
+      host,
+      `<!doctype html><body style="margin:0"><iframe src="dist/door-channels/index.html?embed" style="width:600px;border:0"></iframe>
+<script>
+  window.heights = [];
+  addEventListener("message", (e) => window.heights.push(e.data));
+</script></body>`,
+    );
+    const { page, errors } = await tab();
+    try {
+      await page.goto(pathToFileURL(host).href, { waitUntil: "load" });
+      await page.waitForFunction(
+        () => (window as unknown as { heights: unknown[] }).heights.length > 0,
+      );
+      const heights = await page.evaluate(
+        () =>
+          (window as unknown as { heights: { type: string; height: number }[] })
+            .heights,
+      );
+      const last = heights.at(-1);
+      expect(last?.type).toBe("three-door-bus:height");
+      expect(last?.height).toBeGreaterThan(100);
+      const frame = page.frames().find((fr) => fr !== page.mainFrame());
+      expect(await frame?.locator("h1").isHidden()).toBe(true);
+      expect(await frame?.locator("#channels svg").isVisible()).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await page.close();

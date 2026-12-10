@@ -1,28 +1,58 @@
-// Builds the page into `dist/index.html`, its script inlined so the file works on its own.
+// Builds the pages into `dist/`, each with its script and the shared style inlined so the file works on its own:
+// `dist/index.html`, `dist/bus-stop/index.html`, and `dist/door-channels/index.html`.
 
 import { mkdir } from "node:fs/promises";
+import { dirname } from "node:path";
 
-const PLACEHOLDER = "<!-- page.js -->";
+const SCRIPT = "<!-- page.js -->";
+const STYLE = "<!-- common.css -->";
 
-const result = await Bun.build({
-  entrypoints: ["src/page.ts"],
-  target: "browser",
-  minify: true,
-});
-if (!result.success) {
-  for (const log of result.logs) console.error(log);
-  process.exit(1);
+/** Each page's HTML in `pages/`, its script in `src/` if it has one, and where it is written. */
+const PAGES = [
+  { html: "pages/index.html", script: undefined, out: "dist/index.html" },
+  {
+    html: "pages/bus-stop/index.html",
+    script: "src/page.ts",
+    out: "dist/bus-stop/index.html",
+  },
+  {
+    html: "pages/door-channels/index.html",
+    script: "src/channels-page.ts",
+    out: "dist/door-channels/index.html",
+  },
+];
+
+const css = await Bun.file("pages/common.css").text();
+
+async function bundle(entry: string): Promise<string> {
+  const result = await Bun.build({
+    entrypoints: [entry],
+    target: "browser",
+    minify: true,
+  });
+  if (!result.success) {
+    for (const log of result.logs) console.error(log);
+    process.exit(1);
+  }
+  const [output] = result.outputs;
+  if (output === undefined)
+    throw new Error(`the build of ${entry} wrote no script`);
+  const script = await output.text();
+  if (script.includes("</script"))
+    throw new Error(`the script of ${entry} would end its own tag`);
+  return script;
 }
-const [output] = result.outputs;
-if (output === undefined) throw new Error("the build wrote no script");
-const script = await output.text();
-if (script.includes("</script"))
-  throw new Error("the script would end its own tag");
-const html = await Bun.file("index.html").text();
-if (!html.includes(PLACEHOLDER))
-  throw new Error(`index.html has no ${PLACEHOLDER}`);
-await mkdir("dist", { recursive: true });
-await Bun.write(
-  "dist/index.html",
-  html.replace(PLACEHOLDER, () => `<script>${script}</script>`),
-);
+
+for (const page of PAGES) {
+  let html = await Bun.file(page.html).text();
+  if (!html.includes(STYLE)) throw new Error(`${page.html} has no ${STYLE}`);
+  html = html.replace(STYLE, () => `<style>${css}</style>`);
+  if (page.script !== undefined) {
+    if (!html.includes(SCRIPT))
+      throw new Error(`${page.html} has no ${SCRIPT}`);
+    const script = await bundle(page.script);
+    html = html.replace(SCRIPT, () => `<script>${script}</script>`);
+  }
+  await mkdir(dirname(page.out), { recursive: true });
+  await Bun.write(page.out, html);
+}

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Door Channels</title>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Yaldevi:wght@400;500;600;700&display=swap"
+    />
+    <!-- common.css -->
+    <style>
+      .channels {
+        display: grid;
+        gap: 12px;
+      }
+      /* As wide as draws its titles at about the page's text size. */
+      #channels svg {
+        max-width: 600px;
+        min-width: 0;
+      }
+      .notes-inline {
+        font-size: 0.85rem;
+        color: var(--muted);
+        margin: 0;
+        max-width: 80ch;
+      }
+      .downloads {
+        margin: 0;
+        font-size: 0.85rem;
+      }
+      .downloads a {
+        color: var(--blue);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="channels" id="channels">
+        <div class="page-only">
+          <h1>Door channels</h1>
+          <p class="lede">
+            A channel is a path through a door for one person at a time. A door
+            under 1 m wide has one, and a door 1 to 1.6 m wide has two, so it
+            moves twice as many riders, whichever way they go.
+          </p>
+        </div>
+        <div class="plan"></div>
+        <p class="notes-inline">
+          One rider every 1.75 s per channel, the TCQSM's time for getting off
+          at a rear door or getting on with fares paid off the bus. Riders are
+          drawn about 0.5 m across, at 2× speed.
+        </p>
+        <p class="downloads page-only">
+          <a href="../door-channels.svg">Download the animated SVG</a>
+        </p>
+      </section>
+    </main>
+    <!-- page.js -->
+  </body>
+</html>

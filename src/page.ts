@@ -1,15 +1,7 @@
-// The interactive page: any number of buses at the same stop on a shared clock, and the door channels figure.
+// The bus stop page: any number of buses at the same stop on a shared clock.
 
-import {
-  type Attrs,
-  busFrame,
-  busScene,
-  channelFrame,
-  channelScene,
-  type El,
-  planHeight,
-  serialize,
-} from "./scene.ts";
+import { apply, mount, need, postHeight } from "./dom.ts";
+import { busFrame, busScene, planHeight } from "./scene.ts";
 import {
   clampRiders,
   DEFAULT_METHOD,
@@ -31,31 +23,6 @@ import {
   simulate,
 } from "./sim.ts";
 
-function need<T extends Element>(
-  root: ParentNode,
-  selector: string,
-  type: { new (): T },
-): T {
-  const found = root.querySelector(selector);
-  if (!(found instanceof type)) throw new Error(`missing ${selector}`);
-  return found;
-}
-
-function mount(host: Element, svg: El): void {
-  host.innerHTML = serialize(svg);
-}
-
-function byId(id: string): Element {
-  const found = document.getElementById(id);
-  if (found === null) throw new Error(`missing #${id}`);
-  return found;
-}
-
-function apply(target: Element, attrs: Attrs): void {
-  for (const [k, v] of Object.entries(attrs)) target.setAttribute(k, String(v));
-}
-
-/** A new element with `props` set on it and `children` appended. */
 function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   props: Partial<HTMLElementTagNameMap[K]> = {},
@@ -549,33 +516,6 @@ speedInput.addEventListener("input", () => {
   speedOut.textContent = `${speed}×`;
 });
 
-// Door channels, riders stepping through each channel, shown at 2× speed.
-function channels(): void {
-  const scene = channelScene();
-  mount(need(document, "#channels .plan", HTMLElement), scene.svg);
-  const riders = scene.riders.map((lane) =>
-    lane.map((r) => byId(String(r.attrs.id))),
-  );
-  const draw = (tc: number): void => {
-    channelFrame(tc).forEach((lane, li) => {
-      lane.forEach((attrs, j) => {
-        const r = riders[li]?.[j];
-        if (r !== undefined) apply(r, attrs);
-      });
-    });
-  };
-  draw(0.6);
-  if (reduce) return;
-  let start: number | null = null;
-  const tick = (now: number): void => {
-    start ??= now;
-    draw(((now - start) / 1000) * 2);
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-}
-
-/** Whether the page has started the stop once, on load; after that, a change keeps it paused if it was. */
 let started = false;
 
 /**
@@ -608,7 +548,6 @@ need(document, "#add", HTMLButtonElement).addEventListener("click", () => {
   changed();
 });
 
-channels();
 const settings = parseSettings(location.search);
 // `embed` shows only the comparison, and `lock` hides its controls, for a fixed figure.
 document.documentElement.classList.toggle("embed", settings.embed);
@@ -616,14 +555,4 @@ document.documentElement.classList.toggle("lock", settings.lock);
 for (const scenario of settings.scenarios) addBus(scenario);
 changed(true);
 
-// In a frame, the page tells the page around it its height whenever that changes, so the frame can fit it.
-if (window.parent !== window) {
-  const main = need(document, "main", HTMLElement);
-  let posted = 0;
-  new ResizeObserver(() => {
-    const height = Math.ceil(main.getBoundingClientRect().height);
-    if (height === posted) return;
-    posted = height;
-    window.parent.postMessage({ type: "three-door-bus:height", height }, "*");
-  }).observe(main);
-}
+postHeight();

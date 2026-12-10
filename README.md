@@ -11,9 +11,13 @@ and split on/off, where those are different channels.
 One simulation, `src/sim.ts`, and one drawing of it, `src/scene.ts`,
 make all of these, so they cannot drift apart:
 
-- `index.html`: the interactive page, comparing any number of buses, each with its own riders, fares, and busiest channel,
+- `pages/bus-stop/index.html`: the interactive page, comparing any number of buses, each with its own riders, fares, and busiest channel,
   on one time slider, its settings in its URL;
-  `bun run build` writes it, its script inlined, to `dist/index.html`.
+  `bun run build` writes it, its script and the shared style `pages/common.css` inlined, to `dist/bus-stop/index.html`,
+  served at `/bus-stop/`.
+- `pages/door-channels/index.html`: the door channels animation on its own page, with the same `embed` flag and height message,
+  written to `dist/door-channels/index.html`, served at `/door-channels/`.
+- `pages/index.html`: a short root page linking to both, written to `dist/index.html`.
 - `bus-stop.svg`, `bus-stop-split.svg`, and `door-channels.svg`: self-contained animated SVGs,
   for an `img`, GitHub's Markdown, and Squarespace,
   the bus stop's in both versions;
@@ -63,11 +67,12 @@ Both are flags, taking no value: `?embed&lock&b=xd40.20.20.20.off.c`.
 In a frame, the page posts its height to the page around it whenever that changes,
 as `{ type: "three-door-bus:height", height }`, `height` in CSS pixels.
 This sizes each frame on a host page to fit, however many it has,
-with the page's deployed URL in place of `index.html`:
+with the page's deployed URL in place of `bus-stop/index.html`
+(`door-channels/index.html?embed` works the same, and takes no other flags):
 
 ```html
 <iframe
-  src="index.html?embed&b=xd40.20.20.20.off.c&b=urbino.20.20.20.off.c"
+  src="bus-stop/index.html?embed&b=xd40.20.20.20.off.c&b=urbino.20.20.20.off.c"
   title="Bus stop"
   style="width: 100%; border: 0"
 ></iframe>
@@ -88,7 +93,7 @@ bun run typecheck
 bun run fmt:check
 bun run lint
 bun test
-bun run build && bun run shots dist/index.html .scratch/shots 1 4 8
+bun run build && bun run shots dist/bus-stop/index.html .scratch/shots 1 4 8
 ```
 
 `bun run fmt` formats the sources with `bun fmt`, and `bun run fmt:check` only checks them.
@@ -103,7 +108,7 @@ The workflow runs them too, before it builds.
 the given numbers of seconds after it loads,
 and fails if the page scrolls sideways;
 a query string after the page's path, quoted, is passed to it, as in
-`bun run shots 'dist/index.html?b=xd40.40.20.20.off.c' .scratch/shots 4`.
+`bun run shots 'dist/bus-stop/index.html?b=xd40.40.20.20.off.c' .scratch/shots 4`.
 The SVGs and the video set their text in Yaldevi,
 which `scripts/font.ts` downloads, pinned and checked by its hash,
 into `~/.cache/three-door-bus-animations`.
