@@ -256,7 +256,7 @@ for (const type of ["change", "pointerup", "pointercancel"])
 need(document, "#speed", HTMLButtonElement).addEventListener("click", (e) => {
   speed = speed === 3 ? 1 : speed === 1 ? 6 : 3;
   if (e.currentTarget instanceof HTMLElement)
-    e.currentTarget.textContent = `Speed: ${speed}×`;
+    e.currentTarget.textContent = `${speed}× speed`;
 });
 
 // Door channels, riders stepping through each channel, shown at 2× speed.

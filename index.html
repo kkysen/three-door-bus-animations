@@ -359,6 +359,11 @@
       .notes a {
         color: var(--blue);
       }
+      .downloads {
+        margin: 0 0 6px;
+        padding: 0;
+        list-style: none;
+      }
       .channels {
         display: grid;
         gap: 12px;
@@ -413,12 +418,11 @@
           >
         </div>
         <p data-version="conservative">
-          One channel is the busiest both for getting off and for getting on:
-          the assumption the TCQSM calls conservative.
+          The same channel is busiest both ways, which the TCQSM calls
+          conservative.
         </p>
         <p data-version="split" hidden>
-          The busiest channel for getting off is not the busiest for getting on,
-          and the other riders spread evenly over the rest.
+          Riders getting off and getting on crowd different channels.
         </p>
       </fieldset>
 
@@ -451,7 +455,7 @@
             <path d="M4.5 3.5h4v13h-4zM11.5 3.5h4v13h-4z" />
           </svg>
         </button>
-        <button id="speed" type="button" class="secondary">Speed: 3×</button>
+        <button id="speed" type="button" class="secondary">3× speed</button>
         <div class="legend">
           <span><i style="background: var(--alight)"></i>Getting off</span
           ><span><i style="background: var(--board)"></i>Getting on</span>
@@ -503,57 +507,63 @@
 
       <div class="notes">
         <p>
-          <strong>Timing.</strong> Boarding 1.75 s and alighting 1.75 s per
-          rider per channel, 2.5 s alighting at the front door (TCQSM 4th ed.,
-          Exhibit 6-4, p. 6-10). The busiest channel takes 75% of riders off and
-          60% on with 2 channels, 25% of each with 6, so the stop lasts 2.36 s
-          and 0.88 s per rider pair.
+          <strong>Timing.</strong> Each channel takes 1.75 s per rider getting
+          on or off, and 2.5 s per rider getting off at the front door (TCQSM
+          4th ed., Exhibit 6-4, p. 6-10). With 2 channels the busiest takes 75%
+          of riders off and 60% on; with 6, it takes 25% of each. So each pair,
+          one rider off and one on, adds 2.36 s with 2 channels and 0.88 s with
+          6.
         </p>
         <p>
           <strong>Where riders crowd.</strong> The TCQSM gives only the busiest
           channel's share, and says, "The busiest alighting door channel may not
           be the same as the busiest boarding door channel; however, assuming
           that they are the same produces a conservative result" (4th ed., p.
-          6-78, on using Exhibit 6-49). Conservatively, the Xcelsior's rear door
-          lets 15 riders off and 12 on, and its front door 5 off and 8 on.
-          Split, its rear door lets 15 off and 8 on, and its front door 5 off
-          and 12 on; the Urbino's middle door lets 5 off and 3 on through its
-          channel nearer the back, and 3 off and 5 on through the one nearer the
-          front, riders keeping to their right (our assumption), and its other
-          four channels 3 off and 3 on each.
+          6-78, on using Exhibit 6-49). It spreads the rest evenly: "It can be
+          assumed that boarding passengers are evenly divided among the
+          remaining door channels," and "Assume that the remaining alighting
+          passengers are evenly divided among the remaining door channels" (p.
+          6-78).
         </p>
         <p>
-          <strong>Xcelsior 40.</strong> A New York XD40 as the Altoona bus test
-          measured it: 86.0 in front overhang, 283.25 in wheelbase, 120.75 in
-          rear overhang, 101.75 in wide, a 33.7 in front door and a 31.4 in rear
-          door, 2 wheelchair positions. Door positions and seats traced from New
-          Flyer's standard 40 ft seating layout drawing, which has no
-          dimensions.
+          Conservative, the Xcelsior's rear door lets 15 riders off and 12 on,
+          and its front door 5 off and 8 on. On the Urbino, one middle-door
+          channel takes the 25%, 5 off and 5 on, and the other five take 3 off
+          and 3 on each.
+        </p>
+        <p>
+          Split, the Xcelsior's rear door lets 15 off and 8 on, and its front
+          door 5 off and 12 on. On the Urbino, the middle door lets 5 off and 3
+          on through its channel nearer the back, and 3 off and 5 on through the
+          one nearer the front, as riders keep to their right (our assumption).
+          The other four channels take 3 off and 3 on each.
+        </p>
+        <p>
+          <strong>Xcelsior 40.</strong> The Altoona bus test measured a New York
+          XD40 at 86.0 in front overhang, 283.25 in wheelbase, 120.75 in rear
+          overhang, and 101.75 in wide, with a 33.7 in front door, a 31.4 in
+          rear door, and 2 wheelchair positions.
           <span class="tbd"
-            >Traced, not measured: door positions and seats.</span
+            >Door positions and seats are traced, not measured, from New Flyer's
+            standard 40 ft seating layout drawing, which has no
+            dimensions.</span
           >
         </p>
         <p>
-          <strong>Urbino 12.</strong> 12,000 mm long, 2,550 mm wide, 5,900 mm
-          wheelbase, 2,700 mm front and 3,400 mm rear overhang, doors 2-2-2
-          (Solaris technical data); doors 1,250 mm wide (Wikipedia, for the
-          hydrogen version). Door positions scaled from the side elevation in
-          Solaris's
-          <a
-            href="https://spad.szczecin.pl/Instrukcje/SolarisU12/Instrukcja%20obs%C5%82ugi%20U12%202008%20-%2001%20Szczecin%20D%C4%85bie.pdf"
-            >2008 Urbino 12 driver's manual</a
-          >
-          (Rys. 1), which has no dimensions but matches the length, wheelbase,
-          and overhangs above within 11 mm. Conservatively, one middle-door
-          channel is the busiest, with the TCQSM's 25%, 5 riders off and 5 on;
-          the other five channels take 3 off and 3 on each, spread evenly as the
-          TCQSM's note to its Exhibit 6-49 spreads riders: "It can be assumed
-          that boarding passengers are evenly divided among the remaining door
-          channels," and "Assume that the remaining alighting passengers are
-          evenly divided among the remaining door channels" (4th ed., p. 6-78).
+          <strong>Urbino 12.</strong> Solaris's technical data gives it as
+          12,000 mm long and 2,550 mm wide, with a 5,900 mm wheelbase, 2,700 mm
+          front and 3,400 mm rear overhangs, and doors 2-2-2. Its doors are
+          1,250 mm wide (Wikipedia, for the hydrogen version).
           <span class="tbd"
-            >Traced, not measured: door positions, from the 2008 model. Not yet
-            sourced: seats, drawn approximately.</span
+            >Door positions are traced, not measured, from the side elevation in
+            Solaris's
+            <a
+              href="https://spad.szczecin.pl/Instrukcje/SolarisU12/Instrukcja%20obs%C5%82ugi%20U12%202008%20-%2001%20Szczecin%20D%C4%85bie.pdf"
+              >2008 Urbino 12 driver's manual</a
+            >
+            (Rys. 1), which has no dimensions but matches the length, wheelbase,
+            and overhangs above within 11 mm. Seats are drawn approximately and
+            not yet sourced.</span
           >
         </p>
       </div>
@@ -562,31 +572,39 @@
         <div>
           <h1>Door channels</h1>
           <p class="lede">
-            A channel is a path through a door wide enough for one person at a
-            time. A door under 1 m wide has one; a door 1 to 1.6 m wide has two,
-            so it moves twice as many riders in the same time, whether both
-            channels let riders off or one lets riders off while the other lets
-            riders on.
+            A channel is a path through a door for one person at a time. A door
+            under 1 m wide has one, and a door 1 to 1.6 m wide has two, so it
+            moves twice as many riders, whichever way they go.
           </p>
         </div>
         <div class="plan"></div>
         <p class="notes-inline">
-          Riders drawn about 0.5 m across, each channel passing one every 1.75
-          s, the TCQSM's time for alighting at a rear door and for boarding with
-          fares paid off the bus. Shown at 2× speed.
+          One rider every 1.75 s per channel, the TCQSM's time for getting off
+          at a rear door or getting on with fares paid off the bus. Riders are
+          drawn about 0.5 m across, at 2× speed.
         </p>
       </section>
       <footer class="notes">
-        <p>
-          <strong>Downloads.</strong> The bus stop, conservative, as an
-          <a href="bus-stop.svg">animated SVG</a>, a
-          <a href="bus-stop.gif">GIF</a>, and a
-          <a href="bus-stop.mp4">video</a>, 1080 by 1350; the bus stop split, as
-          an <a href="bus-stop-split.svg">animated SVG</a>, a
-          <a href="bus-stop-split.gif">GIF</a>, and a
-          <a href="bus-stop-split.mp4">video</a>; and the door channels as an
-          <a href="door-channels.svg">animated SVG</a>.
-        </p>
+        <p><strong>Downloads</strong></p>
+        <ul class="downloads">
+          <li>
+            Bus stop, conservative:
+            <a href="bus-stop.svg">animated SVG</a>,
+            <a href="bus-stop.gif">GIF</a>,
+            <a href="bus-stop.mp4">video</a>
+          </li>
+          <li>
+            Bus stop, split:
+            <a href="bus-stop-split.svg">animated SVG</a>,
+            <a href="bus-stop-split.gif">GIF</a>,
+            <a href="bus-stop-split.mp4">video</a>
+          </li>
+          <li>
+            Door channels:
+            <a href="door-channels.svg">animated SVG</a>
+          </li>
+        </ul>
+        <p>The videos are 1080 by 1350.</p>
       </footer>
     </main>
     <!-- page.js -->
