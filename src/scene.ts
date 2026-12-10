@@ -546,8 +546,8 @@ export function busState(run: Run, t: number, arrival?: Arrival): BusState {
     leaves: run.bus.doors.flatMap((d) => [leaf(d, -1, shut), leaf(d, 1, shut)]),
     riders: run.tracks.map((_, i) => {
       const p = poseAt(run, i, t);
-      // The riders getting off are on the bus, so they come in with it.
-      const aboard = run.tracks[i]?.kind === "off" ? away : 0;
+      // Everyone but the riders getting on is on the bus, so they come in with it.
+      const aboard = run.tracks[i]?.kind === "on" ? 0 : away;
       return {
         x: m(p.x + aboard),
         y: m(p.y),
