@@ -243,6 +243,10 @@
         margin-right: 6px;
         vertical-align: 0;
       }
+      .buses {
+        display: grid;
+        gap: 24px;
+      }
       .bus {
         display: grid;
         gap: 4px;
@@ -259,9 +263,22 @@
         margin: 0;
         font-weight: 600;
       }
-      .bus h2 span {
+      .bus h2 .detail {
         font-weight: 400;
         color: var(--muted);
+      }
+      /* Each bus's number, also on its time bar, to tell apart two of the same model. */
+      .bus h2 .num {
+        display: inline-block;
+        min-width: 1.4em;
+        margin-right: 6px;
+        padding: 0 4px;
+        border-radius: 3px;
+        background: var(--navy);
+        color: #fff;
+        text-align: center;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
       }
       .clock {
         font-variant-numeric: tabular-nums;
@@ -310,7 +327,7 @@
       /* The time column as wide as the slider's, so the times line up. */
       .bar {
         display: grid;
-        grid-template-columns: 4.5rem 1fr 3.5rem;
+        grid-template-columns: 5rem 1fr 3.5rem;
         gap: 12px;
         align-items: center;
         font-size: 0.95rem;
@@ -327,7 +344,7 @@
         background: var(--navy);
         border-radius: 2px;
       }
-      /* On the slower bus's bar, where the faster bus left. */
+      /* On the slowest bus's bar, where each faster bus left. */
       .bar .tick {
         position: absolute;
         top: -4px;
@@ -340,7 +357,7 @@
       .bar .tick[hidden] {
         display: none;
       }
-      .bar:last-child .fill {
+      .bar.fastest .fill {
         background: var(--blue);
       }
       .bar output {
@@ -481,35 +498,10 @@
           />
           <output id="scrub-out" for="scrub">0.0 s</output>
         </div>
-        <div class="bars" aria-label="Time at the stop">
-          <div class="bar">
-            <span>2 doors</span>
-            <div class="track"><div class="fill" id="fill-xd40"></div></div>
-            <output id="out-xd40">0.0 s</output>
-          </div>
-          <div class="bar">
-            <span>3 doors</span>
-            <div class="track"><div class="fill" id="fill-urbino"></div></div>
-            <output id="out-urbino">0.0 s</output>
-          </div>
-        </div>
+        <div class="bars" aria-label="Time at the stop"></div>
       </div>
 
-      <section class="bus" id="bus-xd40">
-        <header>
-          <h2>New Flyer Xcelsior 40 ft <span>· 2 doors, 2 channels</span></h2>
-          <span class="clock">0.0 s</span>
-        </header>
-        <div class="plan"></div>
-      </section>
-
-      <section class="bus" id="bus-urbino">
-        <header>
-          <h2>Solaris Urbino 12 <span>· 3 doors, 6 channels</span></h2>
-          <span class="clock">0.0 s</span>
-        </header>
-        <div class="plan"></div>
-      </section>
+      <div class="buses" id="buses"></div>
 
       <div class="notes">
         <p>

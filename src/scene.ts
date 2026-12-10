@@ -145,9 +145,14 @@ export interface BusScene {
   layer: El;
 }
 
-export function busScene(run: Run, label: string): BusScene {
+/** Draws `run`, its elements' ids starting with `prefix`, so a page can draw the same bus more than once. */
+export function busScene(
+  run: Run,
+  label: string,
+  prefix: string = run.scenario.bus,
+): BusScene {
   const bus: Bus = run.bus;
-  const key = run.scenario.bus;
+  const key = prefix;
   const W = bus.width;
   const L = bus.length;
   const svg = el("svg", {

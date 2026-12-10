@@ -1,4 +1,4 @@
-// The interactive page: both buses at the same stop on a shared clock, and the door channels figure.
+// The interactive page: any number of buses at the same stop on a shared clock, and the door channels figure.
 
 import {
   type Attrs,
@@ -10,10 +10,11 @@ import {
   serialize,
 } from "./scene.ts";
 import {
-  scenarioOf,
-  type BusKey,
+  BUSES,
   endOf,
   type Run,
+  type Scenario,
+  scenarioOf,
   simulate,
   VERSIONS,
   type Version,
@@ -43,78 +44,180 @@ function apply(target: Element, attrs: Attrs): void {
   for (const [k, v] of Object.entries(attrs)) target.setAttribute(k, String(v));
 }
 
-interface Shown {
-  run: Run;
+/** A new element with `props` set on it and `children` appended. */
+function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  props: Partial<HTMLElementTagNameMap[K]> = {},
+  ...children: (Node | string)[]
+): HTMLElementTagNameMap[K] {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+}
+
+/** A bus's drawn parts that each frame changes. */
+interface Parts {
   bus: Element;
   ghost: Element;
   leaves: Element[];
   riders: Element[];
+}
+
+/** One bus on the page: its stop, its run, and its section and time bar. */
+interface Item {
+  /** Unique for the page's life, so a bus's ids never clash with another's, even one removed. */
+  uid: number;
+  scenario: Scenario;
+  run: Run | null;
+  parts: Parts | null;
+  section: HTMLElement;
+  num: HTMLElement;
+  title: HTMLElement;
+  detail: HTMLElement;
   clock: HTMLElement;
+  plan: HTMLElement;
+  bar: HTMLElement;
+  barLabel: HTMLElement;
   fill: HTMLElement;
-  out: HTMLElement;
+  out: HTMLOutputElement;
 }
 
-const KEYS: BusKey[] = ["xd40", "urbino"];
 const isVersion = (v: string): v is Version => VERSIONS.some((w) => w === v);
-const runs = new Map<Version, { end: number; runs: Run[] }>();
+const busesHost = need(document, "#buses", HTMLElement);
+const barsHost = need(document, ".bars", HTMLElement);
 
-/** Both buses' runs in a version, simulated the first time it is shown. */
-function runsOf(version: Version): { end: number; runs: Run[] } {
-  const found = runs.get(version);
+// Runs already simulated, by their scenario and the moment they run to, so a redraw only simulates what changed.
+const cache = new Map<string, Run>();
+function runOf(scenario: Scenario, end: number): Run {
+  const key = `${JSON.stringify(scenario)}@${end}`;
+  const found = cache.get(key);
   if (found !== undefined) return found;
-  const scenarios = KEYS.map((bus) => scenarioOf(bus, version));
-  const end = endOf(scenarios);
-  const made = { end, runs: scenarios.map((sc) => simulate(sc, end)) };
-  runs.set(version, made);
-  return made;
+  if (cache.size > 40) cache.clear();
+  const run = simulate(scenario, end);
+  cache.set(key, run);
+  return run;
 }
 
-// The version shown, its last moment, and its buses, drawn anew when another version is chosen.
+// The buses shown, the moment their runs end, and the slowest's dwell, which the time bars are scaled to.
+const items: Item[] = [];
+let nextUid = 0;
 let END = 0;
-let shown: Shown[] = [];
 let longest = 0;
 let ticks: { tick: HTMLElement; at: number }[] = [];
 
-function drawVersion(version: Version): void {
-  const { end, runs } = runsOf(version);
-  END = end;
-  shown = runs.map((run) => {
-    const key = run.scenario.bus;
-    const root = need(document, `#bus-${key}`, HTMLElement);
-    const title = need(root, "h2", HTMLElement).textContent ?? key;
-    const scene = busScene(
-      run,
-      `${title}: riders leaving and boarding at a stop`,
-    );
-    mount(need(root, ".plan", HTMLElement), scene.svg);
-    return {
-      run,
-      bus: byId(`${key}-bus`),
-      ghost: byId(`${key}-ghost`),
-      leaves: scene.leaves.map((l) => byId(String(l.attrs.id))),
-      riders: scene.riders.map((r) => byId(String(r.attrs.id))),
-      clock: need(root, ".clock", HTMLElement),
-      fill: need(document, `#fill-${key}`, HTMLElement),
-      out: need(document, `#out-${key}`, HTMLElement),
-    };
+/** A new bus at the end of the list, not yet drawn. */
+function addBus(scenario: Scenario): Item {
+  const num = h("span", { className: "num" });
+  const title = h("span");
+  const detail = h("span", { className: "detail" });
+  const clock = h("span", { className: "clock" }, "0.0 s");
+  const plan = h("div", { className: "plan" });
+  const section = h(
+    "section",
+    { className: "bus" },
+    h("header", {}, h("h2", {}, num, title, " ", detail), clock),
+    h("div", { className: "stage" }, plan),
+  );
+  const barLabel = h("span");
+  const fill = h("div", { className: "fill" });
+  const out = h("output", {}, "0.0 s");
+  const bar = h(
+    "div",
+    { className: "bar" },
+    barLabel,
+    h("div", { className: "track" }, fill),
+    out,
+  );
+  busesHost.append(section);
+  barsHost.append(bar);
+  const item: Item = {
+    uid: nextUid++,
+    scenario,
+    run: null,
+    parts: null,
+    section,
+    num,
+    title,
+    detail,
+    clock,
+    plan,
+    bar,
+    barLabel,
+    fill,
+    out,
+  };
+  items.push(item);
+  return item;
+}
+
+/** Draws `item`'s run anew, its ids prefixed with its uid. */
+function mountBus(item: Item, run: Run): void {
+  const prefix = `b${item.uid}`;
+  const scene = busScene(
+    run,
+    `${run.bus.name}: riders leaving and boarding at a stop`,
+    prefix,
+  );
+  mount(item.plan, scene.svg);
+  const find = (id: unknown): Element =>
+    need(item.plan, `[id="${String(id)}"]`, Element);
+  item.run = run;
+  item.parts = {
+    bus: find(`${prefix}-bus`),
+    ghost: find(`${prefix}-ghost`),
+    leaves: scene.leaves.map((l) => find(l.attrs.id)),
+    riders: scene.riders.map((r) => find(r.attrs.id)),
+  };
+}
+
+/** Simulates every bus to the moment the slowest's run ends, and draws those whose runs changed. */
+function drawAll(): void {
+  END = endOf(items.map((i) => i.scenario));
+  items.forEach((item, n) => {
+    const run = runOf(item.scenario, END);
+    if (run !== item.run) mountBus(item, run);
+    const bus = BUSES[item.scenario.bus];
+    item.num.textContent = String(n + 1);
+    item.title.textContent = bus.name;
+    item.detail.textContent = `· ${bus.detail}`;
+    item.barLabel.textContent = `${n + 1} · ${bus.doors.length} doors`;
   });
-  longest = Math.max(...shown.map((s) => s.run.dwell));
+  const dwells = items.map((i) => i.run?.dwell ?? 0);
+  longest = Math.max(...dwells);
+  const fastest = Math.min(...dwells);
+  for (const item of items)
+    item.bar.classList.toggle(
+      "fastest",
+      items.length > 1 && item.run?.dwell === fastest,
+    );
 
   // A tick on the slowest bus's bar at the moment each faster bus leaves, shown once that moment comes.
   for (const { tick } of ticks) tick.remove();
-  const slowest = shown.find((s) => s.run.dwell === longest);
-  ticks = shown
-    .filter((s) => s !== slowest)
-    .map((s) => {
-      const tick = document.createElement("span");
-      tick.className = "tick";
-      tick.hidden = true;
-      tick.title = `${s.run.bus.name} left at ${s.run.dwell.toFixed(1)} s`;
-      tick.style.left = `${(s.run.dwell / longest) * 100}%`;
+  const slowest = items.find((i) => i.run?.dwell === longest);
+  ticks = items
+    .filter((i) => i !== slowest && i.run !== null)
+    .map((i) => {
+      const at = i.run?.dwell ?? 0;
+      const tick = h("span", {
+        className: "tick",
+        hidden: true,
+        title: `${items.indexOf(i) + 1}, ${BUSES[i.scenario.bus].name}, left at ${at.toFixed(1)} s`,
+      });
+      tick.style.left = `${longest > 0 ? (at / longest) * 100 : 0}%`;
       slowest?.fill.parentElement?.append(tick);
-      return { tick, at: s.run.dwell };
+      return { tick, at };
     });
   scrub.max = String(END);
+  t = Math.min(t, END);
+}
+
+/** Draws the page's buses in `version`, the default two until buses are configurable. */
+function drawVersion(version: Version): void {
+  if (items.length === 0)
+    for (const bus of ["xd40", "urbino"] as const)
+      addBus(scenarioOf(bus, version));
+  for (const item of items) item.scenario = { ...item.scenario, version };
+  drawAll();
   for (const note of document.querySelectorAll<HTMLElement>("[data-version]")) {
     note.hidden = note.dataset.version !== version;
   }
@@ -136,12 +239,14 @@ const scrub = need(document, "#scrub", HTMLInputElement);
 const scrubOut = need(document, "#scrub-out", HTMLOutputElement);
 
 function show(): void {
-  for (const s of shown) {
+  for (const s of items) {
+    if (s.run === null || s.parts === null) continue;
     const f = busFrame(s.run, t);
-    apply(s.bus, f.bus);
-    apply(s.ghost, f.ghost);
-    s.leaves.forEach((l, i) => apply(l, f.leaves[i] ?? {}));
-    s.riders.forEach((r, i) => apply(r, f.riders[i] ?? {}));
+    const p = s.parts;
+    apply(p.bus, f.bus);
+    apply(p.ghost, f.ghost);
+    p.leaves.forEach((l, i) => apply(l, f.leaves[i] ?? {}));
+    p.riders.forEach((r, i) => apply(r, f.riders[i] ?? {}));
     const dwell = s.run.dwell;
     const upTo = Math.min(t, dwell);
     s.clock.textContent =
@@ -149,7 +254,7 @@ function show(): void {
         ? `Doors close at ${dwell.toFixed(1)} s`
         : `${upTo.toFixed(1)} s`;
     s.clock.classList.toggle("done", t >= dwell);
-    s.fill.style.width = `${(upTo / longest) * 100}%`;
+    s.fill.style.width = `${longest > 0 ? (upTo / longest) * 100 : 0}%`;
     s.out.textContent = `${upTo.toFixed(1)} s`;
   }
   for (const { tick, at } of ticks) tick.hidden = t < at;
