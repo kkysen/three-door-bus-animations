@@ -533,84 +533,287 @@
 
       <div class="notes page-only">
         <p>
-          <strong>Timing.</strong> Each channel takes 1.75 s per rider getting
-          on or off, and 2.5 s per rider getting off at the front door (TCQSM
-          4th ed., Exhibit 6-4, p. 6-10). With 2 channels the busiest takes 75%
-          of riders off and 60% on; with 6, it takes 25% of each. A channel
-          where over a quarter of its riders go against its main flow takes 20%
-          longer for everyone (4th ed., Step 5, p. 6-79). So each pair, one
-          rider off and one on, adds 2.84 s with 2 channels and 1.05 s with 6.
-        </p>
-        <p>
-          <strong>Where riders crowd.</strong> The TCQSM gives only the busiest
-          channel's share, and says, "The busiest alighting door channel may not
-          be the same as the busiest boarding door channel; however, assuming
-          that they are the same produces a conservative result" (4th ed., p.
-          6-78, on using Exhibit 6-49). It spreads the rest evenly: "It can be
-          assumed that boarding passengers are evenly divided among the
-          remaining door channels," and "Assume that the remaining alighting
-          passengers are evenly divided among the remaining door channels" (p.
-          6-78).
-        </p>
-        <p>
-          With same on/off, the Xcelsior's rear door lets 15 riders off and 12
-          on, and its front door 5 off and 8 on. On the Urbino, one middle-door
-          channel takes the 25%, 5 off and 5 on, and the other five take 3 off
-          and 3 on each.
-        </p>
-        <p>
-          With split on/off, the Xcelsior's rear door lets 15 off and 8 on, and
-          its front door 5 off and 12 on. On the Urbino, the middle door lets 5
-          off and 3 on through its channel nearer the back, and 3 off and 5 on
-          through the one nearer the front, as riders keep to their right (our
-          assumption). The other four channels take 3 off and 3 on each.
-        </p>
-        <p>
-          <strong>Xcelsior 40.</strong> The Altoona bus test measured a New York
-          XD40 at 86.0 in front overhang, 283.25 in wheelbase, 120.75 in rear
-          overhang, and 101.75 in wide, with a 33.7 in front door, a 31.4 in
-          rear door, and 2 wheelchair positions. Its report on that bus, 1211-P,
-          gives 35 seats besides the driver's, 6 of them folding away in the
-          wheelchair positions, and room for 45 standing, 80 in all (p. 5).
-          <span class="tbd"
-            >Door positions and seats are traced, not measured, from New Flyer's
-            standard 40 ft seating layout drawing, which has no dimensions. To
-            match the report's count, we dropped 11 of that drawing's seats
-            ahead of the rear door and drew the 6 folding seats down, where no
-            source shows them.</span
+          Times and shares are from the
+          <a href="https://www.nationalacademies.org/publications/29449"
+            >TCQSM, 4th edition</a
           >
+          (pre-publication draft). Each door channel serves one rider at a time.
         </p>
+
+        <h2>Seconds per rider, per channel</h2>
         <p>
-          <strong>Urbino 12.</strong> Solaris's technical data gives it as
-          12,000 mm long and 2,550 mm wide, with a 5,900 mm wheelbase, 2,700 mm
-          front and 3,400 mm rear overhangs, and doors 2-2-2. Its doors are
-          1,250 mm wide (Wikipedia, for the hydrogen version). Solaris's
-          <a
-            href="https://spad.szczecin.pl/Instrukcje/SolarisU12/Instrukcja%20obs%C5%82ugi%20U12%202008%20-%2001%20Szczecin%20D%C4%85bie.pdf"
-            >2008 Urbino 12 driver's manual</a
-          >
-          gives 29 seats besides the driver's and 68 standing places, 97 in all
-          (section IV.1).
-          <span class="tbd"
-            >Door positions are traced, not measured, from its side elevation
-            (Rys. 1), which has no dimensions but matches the length, wheelbase,
-            and overhangs above within 11 mm. No source shows where the seats
-            are, so we drew them.</span
-          >
+          Exhibit 6-4,
+          <a href="https://www.nationalacademies.org/read/29449/chapter/7#320"
+            >p. 6-10</a
+          >.
         </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Fares</th>
+              <th>Getting on</th>
+              <th>Doors for getting on</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Off-board</td>
+              <td>1.75 s</td>
+              <td>All</td>
+            </tr>
+            <tr>
+              <td>All-door boarding</td>
+              <td>2.75 s</td>
+              <td>All, a card reader at each</td>
+            </tr>
+            <tr>
+              <th colspan="3">Front-door boarding, paid by</th>
+            </tr>
+            <tr>
+              <td>Visual inspection</td>
+              <td>2.0 s</td>
+              <td rowspan="6">Front only</td>
+            </tr>
+            <tr>
+              <td>Single ticket or token</td>
+              <td>3.0 s</td>
+            </tr>
+            <tr>
+              <td>Exact change</td>
+              <td>4.5 s</td>
+            </tr>
+            <tr>
+              <td>Mechanical validator</td>
+              <td>4.0 s</td>
+            </tr>
+            <tr>
+              <td>Magnetic stripe card</td>
+              <td>5.0 s</td>
+            </tr>
+            <tr>
+              <td>Smart card or tap</td>
+              <td>2.75 s</td>
+            </tr>
+          </tbody>
+        </table>
+        <ul>
+          <li>Getting off: 2.5 s at the front door, 1.75 s at the others.</li>
+          <li>
+            Standees: +0.5 s per rider, on and off, when anyone stands during
+            the stop, that is, when riders outnumber seats as the bus arrives or
+            leaves (<a
+              href="https://www.nationalacademies.org/read/29449/chapter/7#319"
+              >p. 6-9</a
+            >,
+            <a href="https://www.nationalacademies.org/read/29449/chapter/7#320"
+              >p. 6-10</a
+            >).
+          </li>
+          <li>
+            Two-way: a channel where more than 25% of its riders go against its
+            main flow takes 20% longer for all of them (Step 5,
+            <a href="https://www.nationalacademies.org/read/29449/chapter/7#389"
+              >p. 6-79</a
+            >). With standees, a rider takes (time + 0.5 s) × 1.2.
+          </li>
+          <li>
+            Front-door boarding: 25% of riders getting off use the front door,
+            the rest spread evenly over the other doors (Step 4,
+            <a href="https://www.nationalacademies.org/read/29449/chapter/7#388"
+              >p. 6-78</a
+            >). On a two-channel front door, riders get off by the second
+            channel, and each rider getting on takes whichever channel frees
+            first.
+          </li>
+        </ul>
+
+        <h2>Busiest channel</h2>
+        <p>
+          Off-board and All-door boarding only. Exhibit 6-49,
+          <a href="https://www.nationalacademies.org/read/29449/chapter/7#388"
+            >p. 6-78</a
+          >, gives the busiest channel's share; the rest are "evenly divided
+          among the remaining door channels".
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Channels</th>
+              <th>Off</th>
+              <th>On</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>2 (Xcelsior)</td>
+              <td>75%</td>
+              <td>60%</td>
+            </tr>
+            <tr>
+              <td>3</td>
+              <td>45%</td>
+              <td>45%</td>
+            </tr>
+            <tr>
+              <td>4</td>
+              <td>35%</td>
+              <td>35%</td>
+            </tr>
+            <tr>
+              <td>6 (Urbino)</td>
+              <td>25%</td>
+              <td>25%</td>
+            </tr>
+          </tbody>
+        </table>
+        <ul>
+          <li>
+            Same on/off: one channel is busiest both ways. The TCQSM says this
+            "produces a conservative result" (p. 6-78).
+          </li>
+          <li>
+            Split on/off, the default: the busiest channel off is behind the
+            busiest on, as riders keep to their right (our assumption).
+          </li>
+        </ul>
+        <p>Riders off / on per channel, for 20 off and 20 on:</p>
+        <table>
+          <thead>
+            <tr>
+              <th>Channel</th>
+              <th>Same on/off</th>
+              <th>Split on/off</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th colspan="3">Xcelsior 40</th>
+            </tr>
+            <tr>
+              <td>Front door</td>
+              <td>5 / 8</td>
+              <td>5 / 12</td>
+            </tr>
+            <tr>
+              <td>Rear door</td>
+              <td>15 / 12</td>
+              <td>15 / 8</td>
+            </tr>
+            <tr>
+              <th colspan="3">Urbino 12</th>
+            </tr>
+            <tr>
+              <td>Middle door, front channel</td>
+              <td>5 / 5</td>
+              <td>3 / 5</td>
+            </tr>
+            <tr>
+              <td>Middle door, back channel</td>
+              <td>3 / 3</td>
+              <td>5 / 3</td>
+            </tr>
+            <tr>
+              <td>Each of the other four</td>
+              <td>3 / 3</td>
+              <td>3 / 3</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h2>Buses</h2>
+        <table>
+          <thead>
+            <tr>
+              <th></th>
+              <th>Xcelsior 40</th>
+              <th>Urbino 12</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Seats, besides the driver's</td>
+              <td>35</td>
+              <td>29</td>
+            </tr>
+            <tr>
+              <td>Standing</td>
+              <td>45</td>
+              <td>68</td>
+            </tr>
+            <tr>
+              <td>In all</td>
+              <td>80</td>
+              <td>97</td>
+            </tr>
+            <tr>
+              <td>Door channels</td>
+              <td>1 + 1</td>
+              <td>2 + 2 + 2</td>
+            </tr>
+          </tbody>
+        </table>
+        <ul>
+          <li>
+            <strong>Xcelsior 40:</strong> Altoona bus test of a New York XD40,
+            report 1211-P (p. 5): 86.0 in front overhang, 283.25 in wheelbase,
+            120.75 in rear overhang, 101.75 in wide; 33.7 in front door, 31.4 in
+            rear door; 2 wheelchair positions, where 6 of the seats fold away.
+            <span class="tbd"
+              >Door positions and seats are traced, not measured, from New
+              Flyer's standard 40 ft seating layout drawing, which has no
+              dimensions. To match the report's count, we dropped 11 of that
+              drawing's seats ahead of the rear door and drew the 6 folding
+              seats down, where no source shows them.</span
+            >
+          </li>
+          <li>
+            <strong>Urbino 12:</strong> Solaris's technical data: 12,000 mm
+            long, 2,550 mm wide, 5,900 mm wheelbase, 2,700 mm front and 3,400 mm
+            rear overhangs, doors 2-2-2. Doors 1,250 mm wide (Wikipedia, for the
+            hydrogen version). Seats and standing from Solaris's
+            <a
+              href="https://spad.szczecin.pl/Instrukcje/SolarisU12/Instrukcja%20obs%C5%82ugi%20U12%202008%20-%2001%20Szczecin%20D%C4%85bie.pdf"
+              >2008 Urbino 12 driver's manual</a
+            >
+            (section IV.1).
+            <span class="tbd"
+              >Door positions are traced, not measured, from its side elevation
+              (Rys. 1), which has no dimensions but matches the length,
+              wheelbase, and overhangs above within 11 mm. No source shows where
+              the seats are, so we drew them.</span
+            >
+          </li>
+        </ul>
+
+        <h2>Our rules, not the TCQSM's</h2>
+        <ul>
+          <li>
+            The +0.5 s applies when anyone stands. The TCQSM's thresholds are
+            "more than 40% of a standing load" (p. 6-9) and "140% of a seated
+            load" (p. 6-10).
+          </li>
+          <li>
+            The +0.5 s is added before the 20%, which the TCQSM leaves open.
+          </li>
+          <li>
+            All-door boarding uses the smart card time at every door; the TCQSM
+            doesn't describe a reader at each door.
+          </li>
+          <li>Split on/off's keep-right placement.</li>
+        </ul>
       </div>
 
       <footer class="notes page-only">
         <p><strong>Downloads</strong></p>
         <ul class="downloads">
           <li>
-            Bus stop, conservative:
+            Bus stop, same on/off:
             <a href="../bus-stop.svg">animated SVG</a>,
             <a href="../bus-stop.gif">GIF</a>,
             <a href="../bus-stop.mp4">video</a>
           </li>
           <li>
-            Bus stop, split:
+            Bus stop, split on/off:
             <a href="../bus-stop-split.svg">animated SVG</a>,
             <a href="../bus-stop-split.gif">GIF</a>,
             <a href="../bus-stop-split.mp4">video</a>
