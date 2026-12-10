@@ -10,11 +10,15 @@ import {
   BOARD,
   BUSES,
   type BusKey,
+  type ChannelLoad,
   DT,
   driveAt,
+  dwellOf,
   endOf,
+  loadsOf,
   poseAt,
   RIDER_REACH,
+  scenarioOf,
   type Run,
   simulate,
   TAIL,
@@ -36,14 +40,8 @@ function run(key: BusKey, version: Version): Run {
   const id = `${key} ${version}`;
   let r = runs.get(id);
   if (r === undefined) {
-    r = simulate(
-      key,
-      version,
-      endOf(
-        KEYS.map((k) => BUSES[k]),
-        version,
-      ),
-    );
+    const scenarios = KEYS.map((k) => scenarioOf(k, version));
+    r = simulate(scenarioOf(key, version), endOf(scenarios));
     runs.set(id, r);
   }
   return r;
@@ -81,6 +79,7 @@ interface Channel {
 function channels(r: Run): Channel[] {
   const out: Channel[] = [];
   let next = 0;
+  const loads = loadsOf(r.scenario);
   const take = (n: number): Track[] => {
     const got = r.tracks.slice(next, next + n);
     next += n;
@@ -88,7 +87,7 @@ function channels(r: Run): Channel[] {
   };
   r.bus.doors.forEach((d, di) => {
     for (let c = 0; c < d.channels; c++) {
-      const load = r.bus.load[r.version][di]?.[c];
+      const load = loads[di]?.[c];
       if (load === undefined)
         throw new Error(`no load for door ${di} channel ${c}`);
       out.push({
@@ -101,7 +100,7 @@ function channels(r: Run): Channel[] {
     }
   });
   for (const ch of out) {
-    const load = r.bus.load[r.version][ch.door]?.[ch.channel];
+    const load = loads[ch.door]?.[ch.channel];
     ch.on = take(load?.on ?? 0);
   }
   expect(next).toBe(r.tracks.length);
@@ -118,12 +117,111 @@ function crossing(tr: Track, wall: number): number | undefined {
   return undefined;
 }
 
+/** The hand-written loads the computed ones replaced, for 20 off and 20 on. */
+const TABLES: Record<BusKey, Record<Version, ChannelLoad[][]>> = {
+  xd40: {
+    conservative: [[{ off: 5, on: 8 }], [{ off: 15, on: 12 }]],
+    split: [[{ off: 5, on: 12 }], [{ off: 15, on: 8 }]],
+  },
+  urbino: {
+    conservative: [
+      [
+        { off: 3, on: 3 },
+        { off: 3, on: 3 },
+      ],
+      [
+        { off: 5, on: 5 },
+        { off: 3, on: 3 },
+      ],
+      [
+        { off: 3, on: 3 },
+        { off: 3, on: 3 },
+      ],
+    ],
+    split: [
+      [
+        { off: 3, on: 3 },
+        { off: 3, on: 3 },
+      ],
+      [
+        { off: 3, on: 5 },
+        { off: 5, on: 3 },
+      ],
+      [
+        { off: 3, on: 3 },
+        { off: 3, on: 3 },
+      ],
+    ],
+  },
+};
+
+const COUNTS = Array.from({ length: 61 }, (_, n) => n);
+
 describe("loads", () => {
+  test.each(CASES)(
+    "$key $version: 20 off and 20 on give the hand-written table",
+    ({ key, version }) => {
+      expect(loadsOf(scenarioOf(key, version))).toEqual(TABLES[key][version]);
+    },
+  );
+
+  test.each(CASES)(
+    "$key $version: totals match the counts and the busiest share holds within a rider",
+    ({ key, version }) => {
+      const percent = { 2: { off: 75, on: 60 }, 6: { off: 25, on: 25 } };
+      for (const alighting of COUNTS) {
+        for (const boarding of [0, 1, 7, 20, 33, 60]) {
+          const all = loadsOf({
+            bus: key,
+            alighting,
+            boarding,
+            version,
+          }).flat();
+          const p = percent[all.length === 2 ? 2 : 6];
+          const offs = all.map((l) => l.off);
+          const ons = all.map((l) => l.on);
+          expect(offs.reduce((a, b) => a + b, 0)).toBe(alighting);
+          expect(ons.reduce((a, b) => a + b, 0)).toBe(boarding);
+          expect(
+            Math.abs(Math.max(...offs) - (alighting * p.off) / 100),
+          ).toBeLessThanOrEqual(1);
+          expect(
+            Math.abs(Math.max(...ons) - (boarding * p.on) / 100),
+          ).toBeLessThanOrEqual(1);
+          // The others differ by at most a rider.
+          for (const xs of [offs, ons]) {
+            const rest = [...xs].sort((a, b) => a - b).slice(0, -1);
+            expect(Math.max(...rest) - Math.min(...rest)).toBeLessThanOrEqual(
+              1,
+            );
+          }
+        }
+      }
+    },
+  );
+
+  test.each(CASES)(
+    "$key $version: no riders either way still runs",
+    ({ key, version }) => {
+      for (const [alighting, boarding] of [
+        [0, 0],
+        [0, 5],
+        [5, 0],
+      ] as const) {
+        const s = { bus: key, alighting, boarding, version };
+        expect(dwellOf(s)).toBeGreaterThanOrEqual(0);
+        expect(simulate(s, endOf([s])).tracks.length).toBe(
+          alighting + boarding,
+        );
+      }
+    },
+  );
+
   test.each(CASES)(
     "$key $version: one per channel, 20 off and 20 on",
     ({ key, version }) => {
       const bus = BUSES[key];
-      const load = bus.load[version];
+      const load = loadsOf(scenarioOf(key, version));
       expect(load.length).toBe(bus.doors.length);
       bus.doors.forEach((d, di) => {
         expect(load[di]?.length).toBe(d.channels);
@@ -137,8 +235,7 @@ describe("loads", () => {
   test.each(CASES)(
     "$key $version: the busiest channel's shares match Exhibit 6-49",
     ({ key, version }) => {
-      const bus = BUSES[key];
-      const all = bus.load[version].flat();
+      const all = loadsOf(scenarioOf(key, version)).flat();
       const expected = BUSIEST[all.length];
       expect(expected).toBeDefined();
       expect(Math.max(...all.map((l) => l.off))).toBe(expected?.off ?? -1);
@@ -157,7 +254,7 @@ describe("loads", () => {
     "%s: conservative crowds one channel both ways, split two",
     (key) => {
       const busiest = (version: Version): { off: number; on: number } => {
-        const all = BUSES[key].load[version].flat();
+        const all = loadsOf(scenarioOf(key, version)).flat();
         const off = all.map((l) => l.off);
         const on = all.map((l) => l.on);
         // The busiest channel is a single one, so which it is means something.
@@ -208,8 +305,9 @@ describe("determinism", () => {
     ({ key, version }) => {
       const end = run(key, version).end;
       // Other runs first, so any state one run leaves behind shows up here.
-      for (const other of CASES) simulate(other.key, other.version, end);
-      const again = simulate(key, version, end);
+      for (const other of CASES)
+        simulate(scenarioOf(other.key, other.version), end);
+      const again = simulate(scenarioOf(key, version), end);
       const first = run(key, version);
       expect(again.dwell).toBe(first.dwell);
       expect(again.tracks).toEqual(first.tracks);

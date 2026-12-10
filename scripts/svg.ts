@@ -25,7 +25,7 @@ import {
 } from "../src/scene.ts";
 import {
   ALIGHT,
-  BUSES,
+  scenarioOf,
   type BusKey,
   DT,
   endOf,
@@ -336,11 +336,9 @@ export async function busStopSvg(
   version: Version,
   layout: Layout = FIGURE,
 ): Promise<string> {
-  const end = endOf(
-    KEYS.map((k) => BUSES[k]),
-    version,
-  );
-  const runs = KEYS.map((k) => simulate(k, version, end));
+  const scenarios = KEYS.map((bus) => scenarioOf(bus, version));
+  const end = endOf(scenarios);
+  const runs = scenarios.map((sc) => simulate(sc, end));
   const longest = Math.max(...runs.map((r) => r.dwell));
   const stillAt = Math.min(...runs.map((r) => r.dwell)) + STILL_AFTER;
   const steps = Math.round(end / DT);
@@ -378,7 +376,7 @@ export async function busStopSvg(
         busPlan(run, simTimes, clock, layout, stillAt),
         0,
         top + TITLE,
-        `plan-${run.key}`,
+        `plan-${run.scenario.bus}`,
       ),
     );
   });

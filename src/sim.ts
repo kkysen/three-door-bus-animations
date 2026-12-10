@@ -55,8 +55,6 @@ export interface Bus {
   doors: Door[];
   seats: Seat[];
   zones: Zone[];
-  /** Riders off and on, per door, per channel, in each version of the stop. */
-  load: Record<Version, ChannelLoad[][]>;
   seed: number;
 }
 
@@ -159,12 +157,6 @@ export const BUSES: Record<BusKey, Bus> = {
       { x0: 1.47, x1: 2.76, street: true },
       { x0: 1.47, x1: 2.76, street: false },
     ],
-    // Riders off and on per channel, matching the busiest-channel shares, 75% of 20 off and 60% on:
-    // the rear door the busiest both ways, or, split, the busiest getting off, with the front the busiest getting on.
-    load: {
-      conservative: [[{ off: 5, on: 8 }], [{ off: 15, on: 12 }]],
-      split: [[{ off: 5, on: 12 }], [{ off: 15, on: 8 }]],
-    },
     seed: 7,
   },
   urbino: {
@@ -177,46 +169,92 @@ export const BUSES: Record<BusKey, Bus> = {
     doors: URBINO_DOORS,
     seats: gridSeats(12.0, 2.55, 2.7, 2.7 + 5.9, URBINO_DOORS),
     zones: [],
-    // Riders off and on per channel: one middle-door channel the busiest, with the TCQSM's 25% of each,
-    // and the other 15 off and 15 on spread evenly over the other five channels,
-    // as the note to the TCQSM's Exhibit 6-49 (4th ed., p. 6-78) divides boarding riders among the remaining channels.
-    // Split, the busiest for getting off and for getting on are the middle door's two channels,
-    // the door the conservative version crowds, rather than the front door's, where getting off takes longer:
-    // the one nearer the back for getting off, and the one nearer the front for getting on,
-    // as riders keep to their right, stepping out toward the curb and in toward the street.
-    load: {
-      conservative: [
-        [
-          { off: 3, on: 3 },
-          { off: 3, on: 3 },
-        ],
-        [
-          { off: 5, on: 5 },
-          { off: 3, on: 3 },
-        ],
-        [
-          { off: 3, on: 3 },
-          { off: 3, on: 3 },
-        ],
-      ],
-      split: [
-        [
-          { off: 3, on: 3 },
-          { off: 3, on: 3 },
-        ],
-        [
-          { off: 3, on: 5 },
-          { off: 5, on: 3 },
-        ],
-        [
-          { off: 3, on: 3 },
-          { off: 3, on: 3 },
-        ],
-      ],
-    },
     seed: 11,
   },
 };
+
+/** One stop: a bus, how many riders get off and on, and which of the TCQSM's two crowding versions to draw. */
+export interface Scenario {
+  bus: BusKey;
+  /** Riders getting off. */
+  alighting: number;
+  /** Riders getting on. */
+  boarding: number;
+  version: Version;
+}
+
+/** The stop the page and the exports draw: 20 riders off and 20 on. */
+export function scenarioOf(bus: BusKey, version: Version): Scenario {
+  return { bus, alighting: 20, boarding: 20, version };
+}
+
+/**
+ * Hands `total` riders to `count` channels as evenly as possible,
+ * the first `total % count` of them taking one more.
+ */
+function spread(total: number, count: number): number[] {
+  const base = Math.floor(total / count);
+  const extra = total % count;
+  return Array.from({ length: count }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
+/**
+ * One direction's riders per channel, the busiest channel at index `busiest`.
+ * The busiest takes its share of `total`, rounded to the nearest rider (halves up),
+ * and the rest go to the other channels, in order, as evenly as possible,
+ * any leftover riders going to the earliest of them (nearest the front of the bus).
+ */
+function share(
+  total: number,
+  channels: number,
+  busiest: number,
+  percent: number,
+): number[] {
+  const top = Math.round((total * percent) / 100);
+  const rest = spread(total - top, channels - 1);
+  return [...rest.slice(0, busiest), top, ...rest.slice(busiest)];
+}
+
+/**
+ * Riders off and on, per door and per channel, from the TCQSM's Exhibit 6-49 (4th ed., p. 6-78),
+ * where the busiest channel takes 60% of riders on and 75% off with 2 channels, and 25% of each with 6.
+ * The other riders spread evenly over the other channels,
+ * as the note to the exhibit divides boarding riders among the remaining channels.
+ * Only buses with 2 or 6 channels in all, the exhibit's cases, have a load; others throw.
+ *
+ * Which channel is busiest, counting channels from the front door back:
+ * - 2 channels (Xcelsior): the rear door both ways in `conservative`;
+ *   `split` keeps it the busiest for getting off and makes the front door the busiest for getting on;
+ * - 6 channels (Urbino): the middle door's channel nearer the front both ways in `conservative`;
+ *   `split` takes riders off at the one nearer the back and on at the one nearer the front,
+ *   as riders keep to their right, stepping out toward the curb and in toward the street.
+ *
+ * The busiest share is rounded as in `share`, so 20 off and 20 on give 15 and 12 riders in 2 channels, and 5 and 5 in 6.
+ */
+export function loadsOf(s: Scenario): ChannelLoad[][] {
+  const doors = BUSES[s.bus].doors;
+  const channels = doors.reduce((n, d) => n + d.channels, 0);
+  let off: number[];
+  let on: number[];
+  if (channels === 2) {
+    off = share(s.alighting, 2, 1, 75);
+    on = share(s.boarding, 2, s.version === "split" ? 0 : 1, 60);
+  } else if (channels === 6) {
+    off = share(s.alighting, 6, s.version === "split" ? 3 : 2, 25);
+    on = share(s.boarding, 6, 2, 25);
+  } else {
+    throw new Error(
+      `${s.bus}: ${channels} channels, but only 2 and 6 have shares in the TCQSM's Exhibit 6-49`,
+    );
+  }
+  let next = 0;
+  return doors.map((d) =>
+    Array.from({ length: d.channels }, () => {
+      const i = next++;
+      return { off: off[i] ?? 0, on: on[i] ?? 0 };
+    }),
+  );
+}
 
 /** A small deterministic generator, so every run places the same riders. */
 function rng(seed: number): () => number {
@@ -281,8 +319,7 @@ export interface Track {
 }
 
 export interface Run {
-  key: BusKey;
-  version: Version;
+  scenario: Scenario;
   bus: Bus;
   /** When the last rider is through and the doors close, s. */
   dwell: number;
@@ -292,10 +329,11 @@ export interface Run {
 }
 
 /** When each bus's doors close: the busiest channel's riders, off then on, at its rates. */
-export function dwellOf(bus: Bus, version: Version): number {
+export function dwellOf(scenario: Scenario): number {
   let dwell = 0;
-  bus.doors.forEach((d, di) => {
-    for (const load of bus.load[version][di] ?? []) {
+  const loads = loadsOf(scenario);
+  BUSES[scenario.bus].doors.forEach((d, di) => {
+    for (const load of loads[di] ?? []) {
       dwell = Math.max(
         dwell,
         load.off * (d.front ? ALIGHT_FRONT : ALIGHT) + load.on * BOARD,
@@ -306,12 +344,14 @@ export function dwellOf(bus: Bus, version: Version): number {
 }
 
 /** The moment both runs end: a few seconds after the slower bus's doors close. */
-export function endOf(buses: Bus[], version: Version): number {
-  return Math.max(...buses.map((b) => dwellOf(b, version))) + TAIL;
+export function endOf(scenarios: Scenario[]): number {
+  return Math.max(...scenarios.map(dwellOf)) + TAIL;
 }
 
-export function simulate(key: BusKey, version: Version, end: number): Run {
+export function simulate(scenario: Scenario, end: number): Run {
+  const key = scenario.bus;
   const bus = BUSES[key];
+  const loads = loadsOf(scenario);
   const W = bus.width;
   const L = bus.length;
   const aisle = W / 2;
@@ -320,10 +360,10 @@ export function simulate(key: BusKey, version: Version, end: number): Run {
   const lanes: Lane[] = [];
   bus.doors.forEach((d, di) => {
     for (let c = 0; c < d.channels; c++) {
-      const load = bus.load[version][di]?.[c];
+      const load = loads[di]?.[c];
       if (load === undefined)
         throw new Error(
-          `${key} ${version}: no load for door ${di} channel ${c}`,
+          `${key} ${scenario.version}: no load for door ${di} channel ${c}`,
         );
       const laneX = d.channels === 1 ? d.x : d.x + (c - 0.5) * 0.6;
       lanes.push({ door: d, laneX, load, off: [] });
@@ -615,7 +655,7 @@ export function simulate(key: BusKey, version: Version, end: number): Run {
     }
     record(i);
   }
-  return { key, version, bus, dwell: dwellOf(bus, version), end, tracks };
+  return { scenario, bus, dwell: dwellOf(scenario), end, tracks };
 }
 
 /** How far the bus has pulled forward, m: still until a second after the doors close, then at `ACCEL`. */

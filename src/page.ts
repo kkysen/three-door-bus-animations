@@ -10,7 +10,7 @@ import {
   serialize,
 } from "./scene.ts";
 import {
-  BUSES,
+  scenarioOf,
   type BusKey,
   endOf,
   type Run,
@@ -62,11 +62,9 @@ const runs = new Map<Version, { end: number; runs: Run[] }>();
 function runsOf(version: Version): { end: number; runs: Run[] } {
   const found = runs.get(version);
   if (found !== undefined) return found;
-  const end = endOf(
-    KEYS.map((k) => BUSES[k]),
-    version,
-  );
-  const made = { end, runs: KEYS.map((k) => simulate(k, version, end)) };
+  const scenarios = KEYS.map((bus) => scenarioOf(bus, version));
+  const end = endOf(scenarios);
+  const made = { end, runs: scenarios.map((sc) => simulate(sc, end)) };
   runs.set(version, made);
   return made;
 }
@@ -81,7 +79,7 @@ function drawVersion(version: Version): void {
   const { end, runs } = runsOf(version);
   END = end;
   shown = runs.map((run) => {
-    const key = run.key;
+    const key = run.scenario.bus;
     const root = need(document, `#bus-${key}`, HTMLElement);
     const title = need(root, "h2", HTMLElement).textContent ?? key;
     const scene = busScene(

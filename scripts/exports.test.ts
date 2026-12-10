@@ -7,7 +7,7 @@ import { cp, mkdir, rm, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Browser, chromium, type Page } from "playwright";
-import { BUSES, endOf } from "../src/sim.ts";
+import { endOf, scenarioOf } from "../src/sim.ts";
 import { ffmpegFromFrames, loopSeconds, renderFrames } from "./frames.ts";
 import { num } from "./smil.ts";
 import { BUS_STOP_NAME, PAUSE, SPEED } from "./svg.ts";
@@ -201,7 +201,10 @@ describe.each(SVGS)("$file", ({ file, still, stillMismatch }) => {
     if (file.startsWith("bus-stop")) {
       const version =
         file === `${BUS_STOP_NAME.split}.svg` ? "split" : "conservative";
-      const end = endOf([BUSES.xd40, BUSES.urbino], version);
+      const end = endOf([
+        scenarioOf("xd40", version),
+        scenarioOf("urbino", version),
+      ]);
       expect(seconds).toBeCloseTo(end / SPEED + PAUSE, 2);
     }
   });

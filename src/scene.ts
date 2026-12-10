@@ -139,7 +139,7 @@ export interface BusScene {
 
 export function busScene(run: Run, label: string): BusScene {
   const bus: Bus = run.bus;
-  const key = run.key;
+  const key = run.scenario.bus;
   const W = bus.width;
   const L = bus.length;
   const svg = el("svg", {
