@@ -195,7 +195,7 @@ export const FARE_METHODS: Record<
   exactChange: { label: "Exact change", seconds: 4.5 },
   validator: { label: "Mechanical validator", seconds: 4.0 },
   magneticCard: { label: "Magnetic stripe card", seconds: 5.0 },
-  smartCard: { label: "Smart card or contactless", seconds: 2.75 },
+  smartCard: { label: "Smart card or tap", seconds: 2.75 },
 };
 
 /**
