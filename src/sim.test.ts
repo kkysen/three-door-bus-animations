@@ -26,6 +26,9 @@ import {
   TWO_WAY,
   BUSIEST_PERCENT,
   poseAt,
+  QUEUE_COL,
+  QUEUE_FRONT,
+  QUEUE_ROW,
   RIDER_REACH,
   type Fare,
   FARE_METHODS,
@@ -1082,7 +1085,7 @@ describe("riders on board", () => {
   );
 });
 
-describe("lines waiting to board", () => {
+describe("crowds waiting to board", () => {
   // Every policy, and for those that use it every version; the `front` policy's lines don't depend on how riders pay,
   // which sets only how fast the line moves once the front door's riders getting off are through.
   const LINES = KEYS.flatMap((key) => [
@@ -1172,6 +1175,61 @@ describe("lines waiting to board", () => {
           }
         }
         expect(closest, at).toBeGreaterThanOrEqual(2 * RIDER_REACH);
+      }
+    },
+    120_000,
+  );
+
+  test.each(LINES)(
+    "$key $fare.policy $version: crowds grow wide rather than deep, one per door, and riders in them never walk through each other",
+    ({ key, version, fare }) => {
+      for (const s of stops(key, version, fare)) {
+        const r = simulate(s, endOf([s]));
+        const W = r.bus.width;
+        const at = `${s.boarding} on`;
+        const ons = r.tracks.filter((t) => t.kind === "on");
+        // At most six rows deep, the deepest standing `5 * QUEUE_ROW` behind the front row.
+        const deepest = Math.max(W, ...ons.map((t) => t.y[0] as number));
+        expect(deepest, at).toBeLessThanOrEqual(
+          W + QUEUE_FRONT + 5 * QUEUE_ROW + 1e-4,
+        );
+        // Each door with riders boarding has one crowd, its columns shoulder to shoulder,
+        // apart from the next door's by more than a column's spacing: crowds neither merge nor break up.
+        const xs = [...new Set(ons.map((t) => (t.x[0] as number).toFixed(3)))]
+          .map(Number)
+          .sort((a, b) => a - b);
+        const crowds =
+          xs.length === 0
+            ? 0
+            : 1 +
+              xs
+                .slice(1)
+                .filter((x, i) => x - (xs[i] as number) > QUEUE_COL + 0.01)
+                .length;
+        const doors = loadsOf(s).filter((d) => d.some((c) => c.on > 0)).length;
+        expect(crowds, at).toBe(doors);
+        // Stepping forward as the crowd shortens, waiting riders keep apart, center to center,
+        // by more than a rider's body is wide (0.28 m across the shoulders' narrow way, as drawn):
+        // nobody walks through the rider ahead.
+        let closest = Infinity;
+        for (let i = 0; i < (r.tracks[0]?.x.length ?? 0); i++) {
+          const waiting = ons
+            .filter((t) => i * DT < t.start)
+            .map((t) => ({ x: t.x[i] as number, y: t.y[i] as number }))
+            .sort((a, b) => a.x - b.x);
+          waiting.forEach((p, j) => {
+            for (let k = j + 1; k < waiting.length; k++) {
+              const q = waiting[k] as { x: number; y: number };
+              if (q.x - p.x >= closest) break;
+              closest = Math.min(closest, Math.hypot(q.x - p.x, q.y - p.y));
+            }
+          });
+        }
+        expect(closest, at).toBeGreaterThanOrEqual(0.4);
+        // However far along the curb a rider waited, it is aboard, the doors closing behind its shoulders, when they close.
+        const shut = Math.round(r.dwell / DT);
+        for (const t of ons)
+          expect(t.y[shut] as number, at).toBeLessThan(W - 0.25);
       }
     },
     120_000,

@@ -23,10 +23,12 @@ import {
   type RiderKind,
   doorsShutAt,
   driveAt,
+  LONGEST,
   poseAt,
   QUEUE_FRONT,
   QUEUE_ROW,
   RIDER_REACH,
+  SIGN_AHEAD,
   type Run,
 } from "./sim.ts";
 
@@ -129,10 +131,10 @@ export function person(parent: El, kind: RiderKind, id: string): El {
 const OX = BEHIND;
 const OY = 0.25;
 // The bus stop sign stands at the curb, just ahead of where the longer bus's front stops.
-const SIGN_X = OX + 12.446 + 0.3;
+const SIGN_X = OX + LONGEST + SIGN_AHEAD;
 const VIEW_W = SIGN_X + 0.4;
-// Below the bus, the sidewalk is as deep as the deepest line waiting to board,
-// but never less than four rows behind the wider bus, as at the default stop, so a short line keeps the drawing's size;
+// Below the bus, the sidewalk is as deep as the deepest crowd waiting to board,
+// but never less than four rows behind the wider bus, as at the default stop, so a small crowd keeps the drawing's size;
 // beneath the deepest rider's shoulders, room for the scale bar and its numbers.
 const MIN_DEPTH =
   Math.max(...Object.values(BUSES).map((b) => b.width)) +
@@ -140,7 +142,7 @@ const MIN_DEPTH =
   3 * QUEUE_ROW;
 const SCALE_ROOM = 0.75;
 /**
- * The height, m, of a bus plan deep enough for every line waiting to board in `runs`.
+ * The height, m, of a bus plan deep enough for every crowd waiting to board in `runs`.
  * A page drawing buses together gives them all the height of the deepest, so they line up.
  */
 export function planHeight(runs: Run[]): number {
@@ -231,7 +233,7 @@ export function busScene(
     },
     svg,
   );
-  // Between the queues at the front door and the next one back, where no rider stands or walks however long they are,
+  // Beneath the deepest rider waiting to board, beside the scale bar, where no rider stands or walks however large the crowds,
   // and well clear of the stop's label, so the two stay apart however large the page sets them.
   text(svg, "Sidewalk", {
     x: m(SIGN_X - 3.0),

@@ -16,11 +16,21 @@ export const TURN = 10; // rad/s, how fast a rider turns
 export const TAIL = 6; // s simulated after the slower bus's doors close
 export const BEHIND = 0.35; // m of sidewalk drawn behind the bus's rear
 export const RIDER_REACH = 0.3; // m from a rider's center to the edge of its shoulders, with a margin
-// Riders getting off step aside along the curb no farther out than `W + 0.55` (see `simulate`),
-// so the front row of a line waiting to board stands a rider's width, `2 * RIDER_REACH`, behind that:
+// Riders getting off step aside and walk away along the curb no farther out than `W + 0.55` (see `simulate`),
+// so the front row of a crowd waiting to board stands a rider's width, `2 * RIDER_REACH`, behind that:
 // riders getting off pass in front of it, shoulders clear.
-export const QUEUE_FRONT = 0.55 + 2 * RIDER_REACH; // m from the bus's side to a line's front row
-export const QUEUE_ROW = 0.5; // m between rows of a line waiting to board
+export const QUEUE_FRONT = 0.55 + 2 * RIDER_REACH; // m from the bus's side to a crowd's front row
+export const QUEUE_ROW = 0.5; // m between rows of a crowd waiting to board
+export const QUEUE_COL = 0.46; // m between columns of a crowd waiting to board, shoulder to shoulder
+// A crowd waiting to board grows this many rows deep, then wider, along the curb, rather than deeper,
+// as far as its share of the sidewalk lets it.
+export const QUEUE_ROWS = 5;
+// m between the nearest columns of neighboring doors' crowds, so they stand apart:
+// each keeps this far, halved, to its side of the midpoint between the doors.
+export const QUEUE_GAP = 1.2;
+export const SIGN_AHEAD = 0.3; // m from the longer bus's front to the stop's sign, at the curb
+// m from the sign to the nearest rider waiting to board, center to center, clear of the sign's label
+export const SIGN_CLEAR = 0.5;
 
 export interface Point {
   x: number;
@@ -163,6 +173,9 @@ export const BUSES: Record<BusKey, Bus> = {
     seed: 11,
   },
 };
+
+/** The longer bus's length, m: every plan is drawn as wide as it needs. */
+export const LONGEST = Math.max(...Object.values(BUSES).map((b) => b.length));
 
 /**
  * How riders pay on boarding with the `front` policy: every boarding row of the TCQSM's Exhibit 6-4
@@ -609,6 +622,8 @@ interface Lane {
   onStarts: number[];
   /** The two-way factor `serviceOf` gave the channel. */
   factor: number;
+  /** Where the columns of its crowd waiting to board stand, m from the front, in the order they are served. */
+  cols: number[];
 }
 
 /** Where a rider getting off starts: in a seat, at a standing spot riders getting on can take after, or neither. */
@@ -626,7 +641,7 @@ interface Rider {
   home: Point;
   dest: Point;
   start: number;
-  away: { dx: number; dy: number };
+  away: number; // m a rider getting off walks along the curb, past the 1.4 m every one does
   side: number;
   x: number;
   y: number;
@@ -709,7 +724,7 @@ export function simulate(scenario: Scenario, end: number): Run {
       const ch = service[di]?.[c];
       const onStarts = ch?.onStarts ?? [];
       const factor = ch?.factor ?? twoWayFactor(load);
-      lanes.push({ door: d, laneX, load, off: [], onStarts, factor });
+      lanes.push({ door: d, laneX, load, off: [], onStarts, factor, cols: [] });
     }
   });
   const offTotal = lanes.reduce((n, l) => n + l.load.off, 0);
@@ -803,21 +818,91 @@ export function simulate(scenario: Scenario, end: number): Run {
   for (const lane of [...lanes].sort((a, b) => a.laneX - b.laneX))
     lane.off = pool.splice(0, lane.load.off);
 
-  // The sidewalk queue for a channel: three abreast at a single-channel door,
-  // and two at each channel of a double one, its first column nearest the door's middle,
-  // so the two channels' queues stand four abreast, shoulder to shoulder, rather than through each other.
-  // The `k`th rider in line keeps to its column, `row` rows back,
-  // however long the line: it stays clear of the riders getting off, who step aside along the curb in front of it,
-  // and the drawing's sidewalk grows to fit it.
-  const columns = (lane: Lane): number => (lane.door.channels === 1 ? 3 : 2);
-  const queueSpot = (lane: Lane, k: number, row: number): Point => {
-    const d = lane.door;
-    const col = k % columns(lane);
-    const y = W + QUEUE_FRONT + row * QUEUE_ROW;
-    if (d.channels === 1) return { x: lane.laneX + (col - 1) * 0.46, y };
-    const side = Math.sign(lane.laneX - d.x);
-    return { x: d.x + side * (0.23 + col * 0.46), y };
+  // The sidewalk crowd for a channel, in columns `QUEUE_COL` apart, behind the curb where riders getting off walk away:
+  // at least three abreast at a single-channel door, centered on it,
+  // and two at each channel of a double one, on its own side, its first column nearest the door's middle,
+  // so the two channels' crowds stand shoulder to shoulder rather than through each other.
+  // Past `QUEUE_ROWS` rows deep, a crowd grows wider instead, its nearest columns first,
+  // within its door's share of the sidewalk: clear of the stop's sign, the drawing's rear edge,
+  // and `QUEUE_GAP / 2` short of the midpoint to the next door with riders waiting to board.
+  // A channel of a double door short of room on its own side takes columns beyond the other channel's.
+  const crowded = bus.doors.filter((d) =>
+    lanes.some((l) => l.door === d && l.load.on > 0),
+  );
+  const roomOf = (d: Door): { lo: number; hi: number } => {
+    const i = crowded.indexOf(d);
+    const prev = crowded[i - 1];
+    const next = crowded[i + 1];
+    return {
+      lo:
+        prev === undefined
+          ? L - LONGEST - SIGN_AHEAD + SIGN_CLEAR
+          : (prev.x + d.x) / 2 + QUEUE_GAP / 2,
+      hi:
+        next === undefined
+          ? L + BEHIND - RIDER_REACH
+          : (d.x + next.x) / 2 - QUEUE_GAP / 2,
+    };
   };
+  /** Column positions from `x0` on, `dir` way, `QUEUE_COL` apart, as far as `room` goes. */
+  const columnsFrom = (
+    x0: number,
+    dir: number,
+    room: { lo: number; hi: number },
+  ): number[] => {
+    const xs: number[] = [];
+    for (
+      let x = x0;
+      x >= room.lo - 1e-9 && x <= room.hi + 1e-9;
+      x += dir * QUEUE_COL
+    )
+      xs.push(x);
+    return xs;
+  };
+  const wants = (lane: Lane, least: number): number =>
+    Math.max(least, Math.ceil(lane.load.on / QUEUE_ROWS));
+  for (const d of crowded) {
+    const room = roomOf(d);
+    const at = lanes.filter((l) => l.door === d);
+    const [only] = at;
+    if (at.length === 1 && only !== undefined) {
+      const xs = [
+        ...columnsFrom(d.x, 1, room),
+        ...columnsFrom(d.x - QUEUE_COL, -1, room),
+      ];
+      xs.sort((a, b) => Math.abs(a - d.x) - Math.abs(b - d.x) || a - b);
+      only.cols = xs.slice(0, wants(only, 3));
+      continue;
+    }
+    const sides = at.map((l) => {
+      const s = Math.sign(l.laneX - d.x);
+      return columnsFrom(d.x + s * QUEUE_COL * 0.5, s, room);
+    });
+    const own = at.map((l, i) => (sides[i] ?? []).slice(0, wants(l, 2)));
+    at.forEach((l, i) => {
+      const mine = own[i] ?? [];
+      const j = at.length - 1 - i;
+      const short = wants(l, 2) - mine.length;
+      const used = own[j]?.length ?? 0;
+      l.cols = [
+        ...mine,
+        ...(sides[j] ?? []).slice(used, used + Math.max(0, short)),
+      ];
+    });
+  }
+  // Each row is served nearest column first, but the last row farthest first,
+  // so the last riders aboard wait nearest the door and are in before it closes,
+  // rather than one walking from the far end of a wide crowd at the last moment.
+  const colOf = (lane: Lane, k: number): number => {
+    const n = lane.cols.length;
+    const last = Math.floor((lane.load.on - 1) / n);
+    if (Math.floor(k / n) < last) return k % n;
+    return lane.load.on - 1 - k;
+  };
+  const queueSpot = (lane: Lane, k: number, row: number): Point => ({
+    x: lane.cols[colOf(lane, k)] ?? lane.laneX,
+    y: W + QUEUE_FRONT + row * QUEUE_ROW,
+  });
 
   const riders: Rider[] = [];
   const add = (
@@ -835,7 +920,7 @@ export function simulate(scenario: Scenario, end: number): Run {
       home,
       dest,
       start,
-      away: { dx: 0, dy: 0 },
+      away: 0,
       side: 1,
       x: home.x,
       y: home.y,
@@ -977,18 +1062,15 @@ export function simulate(scenario: Scenario, end: number): Run {
         "on",
         lane,
         k,
-        queueSpot(lane, k, Math.floor(k / columns(lane))),
+        queueSpot(lane, k, Math.floor(k / lane.cols.length)),
         dest,
         lane.onStarts[k] ?? t,
       );
     });
   }
   for (const p of riders) {
-    p.away = {
-      dx: p.kind === "off" ? 0.5 + rand() * 0.6 : 0,
-      dy: 1.6 + rand() * 0.5,
-    };
-    // Off the bus, a rider steps aside along the curb, clear of the riders waiting to board.
+    p.away = p.kind === "off" ? 0.5 + rand() * 0.6 : 0;
+    // Off the bus, a rider steps aside along the curb, in front of the riders waiting to board.
     p.side = p.kind === "off" && p.home.x < p.lane.laneX ? -1 : 1;
   }
 
@@ -1017,14 +1099,14 @@ export function simulate(scenario: Scenario, end: number): Run {
     }
     // Riders waiting to get on step straight forward as the line moves up, each in its own column,
     // rather than all shuffle across to fill the place of the one gone.
-    const cols = columns(lane);
+    const col = colOf(lane, p.k);
     const ahead = riders.filter(
       (q) =>
         q.lane === lane &&
         q.kind === "on" &&
         q.phase === "wait" &&
         q.k < p.k &&
-        q.k % cols === p.k % cols,
+        colOf(lane, q.k) === col,
     ).length;
     return [queueSpot(lane, p.k, ahead)];
   };
@@ -1131,10 +1213,12 @@ export function simulate(scenario: Scenario, end: number): Run {
     for (const p of riders) {
       if (p.phase === "wait" && t >= p.start) {
         const lx = p.lane.laneX;
-        // Off the bus, a rider steps aside and walks away along the curb,
+        // Off the bus, a rider steps aside and walks away along the curb, in front of the crowds waiting to board,
         // but no farther back than the sidewalk drawn behind the bus,
         // so one leaving by the rear door fades out in sight rather than past the drawing's edge.
-        const out = 1.4 + p.away.dx;
+        // A rider getting on steps out of the crowd's front row to the curb, then walks along it to the door,
+        // in front of the riders still waiting rather than through them.
+        const out = 1.4 + p.away;
         const room = p.side > 0 ? L + BEHIND - RIDER_REACH - lx : out;
         const reach = Math.min(1, room / out);
         p.phase = "go";
@@ -1144,10 +1228,10 @@ export function simulate(scenario: Scenario, end: number): Run {
                 { x: p.x, y: aisle },
                 { x: lx, y: aisle },
                 { x: lx, y: W + 0.5 },
-                { x: lx + p.side * (0.9 + p.away.dx) * reach, y: W + 0.55 },
-                { x: lx + p.side * out * reach, y: W + p.away.dy },
+                { x: lx + p.side * out * reach, y: W + 0.5 },
               ]
             : [
+                { x: p.x, y: Math.min(p.y, W + 0.55) },
                 { x: lx, y: W + 0.4 },
                 { x: lx, y: aisle },
                 { x: p.dest.x, y: aisle },
