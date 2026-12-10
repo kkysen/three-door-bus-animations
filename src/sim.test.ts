@@ -22,6 +22,11 @@ import {
   BUSIEST_PERCENT,
   poseAt,
   RIDER_REACH,
+  type Fare,
+  FARE_METHODS,
+  type FareMethod,
+  boardTime,
+  type Scenario,
   scenarioOf,
   type Run,
   simulate,
@@ -189,6 +194,7 @@ describe("loads", () => {
             alighting,
             boarding,
             version,
+            fare: { policy: "offboard" },
           }).flat();
           const p = percent[all.length === 2 ? 2 : 6];
           const offs = all.map((l) => l.off);
@@ -233,6 +239,7 @@ describe("loads", () => {
               alighting,
               boarding,
               version,
+              fare: { policy: "offboard" },
             }).flat();
             const offs = all.map((l) => l.off);
             const ons = all.map((l) => l.on);
@@ -280,7 +287,13 @@ describe("loads", () => {
         [0, 5],
         [5, 0],
       ] as const) {
-        const s = { bus: key, alighting, boarding, version };
+        const s: Scenario = {
+          bus: key,
+          alighting,
+          boarding,
+          version,
+          fare: { policy: "offboard" },
+        };
         expect(dwellOf(s)).toBeGreaterThanOrEqual(0);
         expect(simulate(s, endOf([s])).tracks.length).toBe(
           alighting + boarding,
@@ -362,6 +375,7 @@ describe("two-way flow", () => {
       alighting: 8,
       boarding: 4,
       version: "conservative",
+      fare: { policy: "offboard" },
     } as const;
     expect(loadsOf(at).flat()).toEqual([
       { off: 2, on: 2 },
@@ -646,5 +660,198 @@ describe("poseAt", () => {
   test("throws for a rider who is not there", () => {
     const r = run("xd40", "split");
     expect(() => poseAt(r, r.tracks.length, 0)).toThrow();
+  });
+});
+
+describe("fare policies", () => {
+  const METHODS = Object.keys(FARE_METHODS) as FareMethod[];
+  const FARES: Fare[] = [
+    { policy: "offboard" },
+    { policy: "tap" },
+    ...METHODS.map((method): Fare => ({ policy: "front", method })),
+  ];
+  const name = (f: Fare): string =>
+    f.policy === "front" ? `front ${f.method}` : f.policy;
+  const FARE_CASES = KEYS.flatMap((key) =>
+    FARES.map((fare) => ({ key, fare, name: name(fare) })),
+  );
+  // Riders getting on all pick a place when the first of them boards, so boarders beyond the seats free then
+  // and the standing room (up to about 30 in the Urbino at the front door) have nowhere to go.
+  const SIM_OFF = [0, 1, 7, 20, 40];
+  const SIM_ON = [0, 1, 7, 20];
+
+  const at = (
+    bus: BusKey,
+    alighting: number,
+    boarding: number,
+    fare: Fare,
+    version: Version = "conservative",
+  ): Scenario => ({ bus, alighting, boarding, version, fare });
+
+  test("Exhibit 6-4's boarding times", () => {
+    expect(
+      Object.fromEntries(
+        METHODS.map((m) => [m, FARE_METHODS[m].seconds] as const),
+      ),
+    ).toEqual({
+      inspection: 2.0,
+      ticket: 3.0,
+      exactChange: 4.5,
+      validator: 4.0,
+      magneticCard: 5.0,
+      smartCard: 2.75,
+    });
+    expect(boardTime({ policy: "offboard" })).toBe(BOARD);
+    expect(boardTime({ policy: "tap" })).toBe(2.75);
+    expect(boardTime({ policy: "front", method: "exactChange" })).toBe(4.5);
+  });
+
+  test.each(FARE_CASES)(
+    "$key $name: totals match for 0 to 40 off and on, boarding only at the front door under front",
+    ({ key, fare }) => {
+      for (const version of VERSIONS) {
+        for (let alighting = 0; alighting <= 40; alighting++) {
+          for (const boarding of [0, 1, 7, 20, 40]) {
+            const s = at(key, alighting, boarding, fare, version);
+            const loads = loadsOf(s);
+            const all = loads.flat();
+            expect(all.reduce((n, l) => n + l.off, 0)).toBe(alighting);
+            expect(all.reduce((n, l) => n + l.on, 0)).toBe(boarding);
+            if (fare.policy !== "front") continue;
+            for (const door of loads.slice(1))
+              for (const l of door) expect(l.on).toBe(0);
+            const atFront = (loads[0] ?? []).reduce((n, l) => n + l.off, 0);
+            // 25% at the front door, rounded to the nearest rider.
+            expect(atFront).toBe(Math.round(alighting / 4));
+            expect(Math.abs(atFront - alighting * 0.25)).toBeLessThanOrEqual(
+              0.5,
+            );
+            // The rest are spread evenly over the other doors' channels.
+            const rest = loads.slice(1).flatMap((d) => d.map((l) => l.off));
+            expect(Math.max(...rest) - Math.min(...rest)).toBeLessThanOrEqual(
+              1,
+            );
+          }
+        }
+      }
+    },
+  );
+
+  test("front ignores the version", () => {
+    for (const key of KEYS) {
+      const fare: Fare = { policy: "front", method: "ticket" };
+      expect(loadsOf(at(key, 20, 20, fare, "split"))).toEqual(
+        loadsOf(at(key, 20, 20, fare, "conservative")),
+      );
+    }
+  });
+
+  test.each(FARE_CASES)(
+    "$key $name: dwell is the slowest channel's time, and its last rider finishes then",
+    ({ key, fare }) => {
+      const bt = boardTime(fare);
+      for (const alighting of SIM_OFF) {
+        for (const boarding of SIM_ON) {
+          const s = at(key, alighting, boarding, fare);
+          const r = simulate(s, endOf([s]));
+          expect(r.tracks.length).toBe(alighting + boarding);
+          let finish = 0;
+          for (const ch of channels(r)) {
+            const f = twoWayFactor({ off: ch.off.length, on: ch.on.length });
+            const offEnd = ch.off.length * ch.alight * f;
+            ch.off.forEach((tr, k) => {
+              expect(tr.start).toBeCloseTo(k * ch.alight * f, 9);
+            });
+            let free = offEnd;
+            for (const tr of ch.on) {
+              // One at a time: a rider starts once the one before is through.
+              expect(tr.start).toBeGreaterThanOrEqual(free - 1e-9);
+              free = tr.start + bt * f;
+            }
+            finish = Math.max(finish, free);
+            if (fare.policy !== "front") {
+              // Hand-computed: off then on at its rates, one after another.
+              const t = (ch.off.length * ch.alight + ch.on.length * bt) * f;
+              expect(free).toBeCloseTo(t, 9);
+              if (ch.on.length > 0)
+                expect(ch.on[0]?.start).toBeCloseTo(offEnd, 9);
+            }
+            if (fare.policy === "front" && ch.door > 0)
+              expect(ch.on.length).toBe(0);
+          }
+          expect(finish).toBeCloseTo(r.dwell, 9);
+          expect(finish).toBeCloseTo(dwellOf(s), 9);
+          // The boarders each end inside the bus, at their own spot.
+          // (The last to board is still walking in at the doors' closing, so spots are compared at the end.)
+          const i = frameAt(r.dwell);
+          const last = frameAt(r.end);
+          const ons = r.tracks.filter((t) => t.kind === "on");
+          ons.forEach((a, j) => {
+            expect(a.x[i] as number).toBeGreaterThan(0);
+            expect(a.x[i] as number).toBeLessThan(r.bus.length);
+            expect(a.y[i] as number).toBeGreaterThan(0);
+            expect(a.y[i] as number).toBeLessThan(r.bus.width - 0.25);
+            const x = a.x[last] as number;
+            const y = a.y[last] as number;
+            for (const b of ons.slice(j + 1))
+              expect(
+                Math.hypot(
+                  x - (b.x[last] as number),
+                  y - (b.y[last] as number),
+                ),
+              ).toBeGreaterThan(0.05);
+          });
+        }
+      }
+    },
+  );
+
+  test("hand-computed dwell times", () => {
+    // `tap`, `xd40`, 20 off and 20 on, conservative: front (5 off, 8 on) and rear (15 off, 12 on) are both over 25% against the flow.
+    // Front (5 * 2.5 + 8 * 2.75) * 1.2 = 34.5 * 1.2 = 41.4 s; rear (15 * 1.75 + 12 * 2.75) * 1.2 = 59.25 * 1.2 = 71.1 s.
+    expect(dwellOf(at("xd40", 20, 20, { policy: "tap" }))).toBeCloseTo(71.1, 9);
+    // `offboard` is `tap` at 1.75 s: rear (26.25 + 21) * 1.2 = 56.7 s, as before.
+    expect(dwellOf(at("xd40", 20, 20, { policy: "offboard" }))).toBeCloseTo(
+      56.7,
+      9,
+    );
+    // `front` with visual inspection, `xd40`, 20 off and 8 on: 5 off at the front, 15 at the rear.
+    // Front, 5 off and 8 on, 5 of 13 is over 25%: (5 * 2.5 + 8 * 2.0) * 1.2 = 28.5 * 1.2 = 34.2 s.
+    // Rear, 15 off and none on: 15 * 1.75 = 26.25 s.
+    const inspect = at("xd40", 20, 8, {
+      policy: "front",
+      method: "inspection",
+    });
+    expect(loadsOf(inspect).flat()).toEqual([
+      { off: 5, on: 8 },
+      { off: 15, on: 0 },
+    ]);
+    expect(dwellOf(inspect)).toBeCloseTo(34.2, 9);
+    // `front` with exact change, `urbino`, 8 off and 6 on: 2 off at the front's second channel (non-farebox),
+    // the other 6 over 4 channels as 1, 1, 2, 2 (the larger counts nearest the rear), which take 1.75 s each, so 3.5 s at most.
+    // The first channel (farebox) boards from 0 and the second after its 2 alighters.
+    // With no two-way factor the second channel would be free at 2 * 2.5 = 5 s,
+    // but with 2 of its 4 riders against the flow (over 25%) it is 5 * 1.2 = 6 s, and boarding takes 4.5 * 1.2 = 5.4 s.
+    // Boarders, each taking the channel free first (the farebox one on a tie):
+    //   1st: channel 0 at 0 s, free at 4.5; 2nd: channel 0 at 4.5, free at 9;
+    //   3rd: channel 1 at 6 (a switch: channel 0 is busy until 9), free at 11.4;
+    //   4th: channel 0 at 9, free at 13.5; 5th: channel 1 at 11.4, free at 16.8;
+    //   6th: channel 0 at 13.5, free at 18 s.
+    // Channel 1 has 2 off and 2 on, so the 1.2 is right; channel 0 is the slowest, at 4 * 4.5 = 18 s.
+    const urbino = at("urbino", 8, 6, {
+      policy: "front",
+      method: "exactChange",
+    });
+    expect(loadsOf(urbino)[0]).toEqual([
+      { off: 0, on: 4 },
+      { off: 2, on: 2 },
+    ]);
+    expect(dwellOf(urbino)).toBeCloseTo(18, 9);
+    const r = simulate(urbino, endOf([urbino]));
+    const ch = channels(r).slice(0, 2);
+    expect(ch[0]?.on.map((t) => t.start)).toEqual([0, 4.5, 9, 13.5]);
+    expect(ch[1]?.on[0]?.start).toBeCloseTo(6, 9);
+    expect(ch[1]?.on[1]?.start).toBeCloseTo(11.4, 9);
+    expect(r.dwell).toBeCloseTo(18, 9);
   });
 });

@@ -173,19 +173,75 @@ export const BUSES: Record<BusKey, Bus> = {
   },
 };
 
-/** One stop: a bus, how many riders get off and on, and which of the TCQSM's two crowding versions to draw. */
+/**
+ * How riders pay on boarding with the `front` policy: every boarding row of the TCQSM's Exhibit 6-4
+ * (4th ed., p. 6-10) except "no fare payment", which is the `offboard` policy.
+ */
+export type FareMethod =
+  | "inspection"
+  | "ticket"
+  | "exactChange"
+  | "validator"
+  | "magneticCard"
+  | "smartCard";
+
+/** Each method's label for a UI and its default seconds per boarding rider, from Exhibit 6-4 (4th ed., p. 6-10). */
+export const FARE_METHODS: Record<
+  FareMethod,
+  { label: string; seconds: number }
+> = {
+  inspection: { label: "Visual inspection", seconds: 2.0 },
+  ticket: { label: "Single ticket or token", seconds: 3.0 },
+  exactChange: { label: "Exact change", seconds: 4.5 },
+  validator: { label: "Mechanical validator", seconds: 4.0 },
+  magneticCard: { label: "Magnetic stripe card", seconds: 5.0 },
+  smartCard: { label: "Smart card or contactless", seconds: 2.75 },
+};
+
+/**
+ * Where and how riders pay, which decides the doors they board by and their boarding times:
+ * - `offboard`: fares paid off the bus, so every door boards, at Exhibit 6-4's "no fare payment" 1.75 s per rider
+ *   and Exhibit 6-49's shares (4th ed., Step 3, p. 6-78: "all-door boarding, free or pre-paid fares");
+ * - `tap`: every door boards, with a contactless reader at each, at the smart card default of 2.75 s per rider,
+ *   with Exhibit 6-49's shares as `offboard`.
+ *   The TCQSM does not describe readers at every door, so this is our extension;
+ * - `front`: fares paid on board, so every rider boards at the front door only (Step 3, p. 6-78), at the method's time,
+ *   and 25% of the riders getting off use the front door, the rest the other doors (Step 4, p. 6-78).
+ *   `Version` does not apply, as Exhibit 6-49 is not used.
+ */
+export type Fare =
+  | { policy: "offboard" }
+  | { policy: "tap" }
+  | { policy: "front"; method: FareMethod };
+
+/** Seconds per boarding rider under `fare`. */
+export function boardTime(fare: Fare): number {
+  if (fare.policy === "offboard") return BOARD;
+  if (fare.policy === "tap") return FARE_METHODS.smartCard.seconds;
+  return FARE_METHODS[fare.method].seconds;
+}
+
+/** One stop: a bus, how many riders get off and on, how they pay, and which of the TCQSM's two crowding versions to draw. */
 export interface Scenario {
   bus: BusKey;
   /** Riders getting off. */
   alighting: number;
   /** Riders getting on. */
   boarding: number;
+  /** Ignored by the `front` fare policy. */
   version: Version;
+  fare: Fare;
 }
 
-/** The stop the page and the exports draw: 20 riders off and 20 on. */
+/** The stop the page and the exports draw: 20 riders off and 20 on, fares paid off the bus. */
 export function scenarioOf(bus: BusKey, version: Version): Scenario {
-  return { bus, alighting: 20, boarding: 20, version };
+  return {
+    bus,
+    alighting: 20,
+    boarding: 20,
+    version,
+    fare: { policy: "offboard" },
+  };
 }
 
 /**
@@ -252,32 +308,146 @@ export const BUSIEST_PERCENT: Record<number, { off: number; on: number }> = {
  *   as riders keep to their right, stepping out toward the curb and in toward the street.
  *
  * The busiest share is rounded as in `share`, so 20 off and 20 on give 15 and 12 riders in 2 channels, and 5 and 5 in 6.
+ *
+ * With the `front` fare policy Exhibit 6-49 is not used and `version` does not apply:
+ * 25% of the riders getting off (rounded to the nearest rider) use the front door, in its last channel,
+ * the rest spread evenly over the other doors' channels, the extra riders of an uneven split nearest the rear;
+ * all the riders getting on use the front door, shared between its channels as `serviceOf` describes.
  */
 export function loadsOf(s: Scenario): ChannelLoad[][] {
+  return serviceOf(s).loads;
+}
+
+/** The share of riders getting off who use the front door when boarding is at the front (Step 4, p. 6-78). */
+export const FRONT_ALIGHT_PERCENT = 25;
+
+/** Riders per channel for the `front` policy; see `serviceOf` for the front door's boarders. */
+function frontOffs(s: Scenario): number[] {
   const doors = BUSES[s.bus].doors;
-  const channels = doors.reduce((n, d) => n + d.channels, 0);
-  const p = BUSIEST_PERCENT[channels];
-  if (p === undefined)
-    throw new Error(
-      `${s.bus}: ${channels} channels, but only 2, 3, 4, and 6 are in the TCQSM's Exhibit 6-49`,
-    );
-  const split = s.version === "split";
-  let offAt = 1;
-  let onAt = 1;
-  if (channels === 2) onAt = split ? 0 : 1;
-  else if (channels === 6) {
-    offAt = split ? 3 : 2;
-    onAt = 2;
-  }
-  const off = share(s.alighting, channels, offAt, p.off);
-  const on = share(s.boarding, channels, onAt, p.on);
-  let next = 0;
-  return doors.map((d) =>
-    Array.from({ length: d.channels }, () => {
-      const i = next++;
-      return { off: off[i] ?? 0, on: on[i] ?? 0 };
-    }),
+  const front = doors.findIndex((d) => d.front);
+  const frontDoor = doors[front];
+  if (frontDoor === undefined) throw new Error(`${s.bus}: no front door`);
+  const atFront = Math.round((s.alighting * FRONT_ALIGHT_PERCENT) / 100);
+  const others = doors.reduce(
+    (n, d, i) => n + (i === front ? 0 : d.channels),
+    0,
   );
+  // The extra riders of an uneven split go to the channels nearest the rear, our tie-break:
+  // the largest counts toward the rear.
+  const rest = spread(s.alighting - atFront, others).reverse();
+  const out: number[] = [];
+  doors.forEach((d, i) => {
+    for (let c = 0; c < d.channels; c++) {
+      if (i !== front) out.push(rest.shift() ?? 0);
+      // The front door's alighting riders use its last channel, the non-farebox one (Step 4, p. 6-78).
+      else out.push(c === d.channels - 1 ? atFront : 0);
+    }
+  });
+  return out;
+}
+
+const loadsFrom = (service: ChannelService[][]): ChannelLoad[][] =>
+  service.map((row) => row.map(({ off, on }) => ({ off, on })));
+
+/** The riders and the times of one channel. */
+interface ChannelService extends ChannelLoad {
+  /** Seconds after the doors open at which each boarding rider, in order, starts. */
+  onStarts: number[];
+  /** When its last rider is through. */
+  end: number;
+}
+
+/**
+ * Per door and channel, who boards when.
+ * Under `front`, the front door's `channels` serve all the boarders, each next boarder in line taking
+ * whichever channel frees first (the lowest-numbered on a tie, the farebox one).
+ * The alighting channel is busy with its alighting riders first, and its two-way factor depends on how many boarders
+ * it ends up with, so the factor is the one, 1 or `TWO_WAY`, that its final counts agree with
+ * (`TWO_WAY` if neither does, the conservative choice).
+ */
+function serviceOf(s: Scenario): {
+  loads: ChannelLoad[][];
+  service: ChannelService[][];
+} {
+  const doors = BUSES[s.bus].doors;
+  const boardT = boardTime(s.fare);
+  const make = (
+    d: Door,
+    off: number,
+    on: number,
+    load: ChannelLoad,
+  ): ChannelService => {
+    const f = twoWayFactor(load);
+    const rate = d.front ? ALIGHT_FRONT : ALIGHT;
+    let t = 0;
+    for (let i = 0; i < off; i++) t += rate * f;
+    const onStarts: number[] = [];
+    for (let i = 0; i < on; i++) {
+      onStarts.push(t);
+      t += boardT * f;
+    }
+    return { ...load, onStarts, end: (off * rate + on * boardT) * f };
+  };
+  if (s.fare.policy !== "front") {
+    const channels = doors.reduce((n, d) => n + d.channels, 0);
+    const p = BUSIEST_PERCENT[channels];
+    if (p === undefined)
+      throw new Error(
+        `${s.bus}: ${channels} channels, but only 2, 3, 4, and 6 are in the TCQSM's Exhibit 6-49`,
+      );
+    const split = s.version === "split";
+    let offAt = 1;
+    let onAt = 1;
+    if (channels === 2) onAt = split ? 0 : 1;
+    else if (channels === 6) {
+      offAt = split ? 3 : 2;
+      onAt = 2;
+    }
+    const off = share(s.alighting, channels, offAt, p.off);
+    const on = share(s.boarding, channels, onAt, p.on);
+    let next = 0;
+    const service = doors.map((d) =>
+      Array.from({ length: d.channels }, () => {
+        const i = next++;
+        const load = { off: off[i] ?? 0, on: on[i] ?? 0 };
+        return make(d, load.off, load.on, load);
+      }),
+    );
+    return { loads: loadsFrom(service), service };
+  }
+  const offs = frontOffs(s);
+  let next = 0;
+  const service = doors.map((d) => {
+    const chans = Array.from({ length: d.channels }, () => offs[next++] ?? 0);
+    if (!d.front) return chans.map((off) => make(d, off, 0, { off, on: 0 }));
+    const alight = d.channels - 1;
+    const board = (f: number): ChannelService[] => {
+      const free = chans.map((off, c) =>
+        c === alight ? off * ALIGHT_FRONT * f : 0,
+      );
+      const starts: number[][] = chans.map(() => []);
+      for (let k = 0; k < s.boarding; k++) {
+        let c = 0;
+        free.forEach((t, i) => {
+          if (t < (free[c] as number)) c = i;
+        });
+        (starts[c] as number[]).push(free[c] as number);
+        free[c] = (free[c] as number) + boardT * (c === alight ? f : 1);
+      }
+      return chans.map((off, c) => ({
+        off,
+        on: (starts[c] as number[]).length,
+        onStarts: starts[c] as number[],
+        end: free[c] as number,
+      }));
+    };
+    const agrees = (r: ChannelService[], f: number): boolean =>
+      twoWayFactor(r[alight] as ChannelService) === f;
+    const plain = board(1);
+    if (agrees(plain, 1)) return plain;
+    return board(TWO_WAY);
+  });
+  return { loads: loadsFrom(service), service };
 }
 
 /** A small deterministic generator, so every run places the same riders. */
@@ -308,6 +478,8 @@ interface Lane {
   laneX: number;
   load: ChannelLoad;
   off: Point[];
+  /** When each rider getting on, in order, starts. */
+  onStarts: number[];
 }
 
 type Phase = "wait" | "go";
@@ -364,20 +536,14 @@ export function twoWayFactor(load: ChannelLoad): number {
   return 4 * Math.min(load.off, load.on) > load.off + load.on ? TWO_WAY : 1;
 }
 
-/** When each bus's doors close: the busiest channel's riders, off then on, at its rates. */
+/** When each bus's doors close: the slowest channel's riders, off then on, at its rates. */
 export function dwellOf(scenario: Scenario): number {
-  let dwell = 0;
-  const loads = loadsOf(scenario);
-  BUSES[scenario.bus].doors.forEach((d, di) => {
-    for (const load of loads[di] ?? []) {
-      dwell = Math.max(
-        dwell,
-        (load.off * (d.front ? ALIGHT_FRONT : ALIGHT) + load.on * BOARD) *
-          twoWayFactor(load),
-      );
-    }
-  });
-  return dwell;
+  return Math.max(
+    0,
+    ...serviceOf(scenario)
+      .service.flat()
+      .map((c) => c.end),
+  );
 }
 
 /** The moment both runs end: a few seconds after the slower bus's doors close. */
@@ -388,7 +554,7 @@ export function endOf(scenarios: Scenario[]): number {
 export function simulate(scenario: Scenario, end: number): Run {
   const key = scenario.bus;
   const bus = BUSES[key];
-  const loads = loadsOf(scenario);
+  const { loads, service } = serviceOf(scenario);
   const W = bus.width;
   const L = bus.length;
   const aisle = W / 2;
@@ -403,7 +569,8 @@ export function simulate(scenario: Scenario, end: number): Run {
           `${key} ${scenario.version}: no load for door ${di} channel ${c}`,
         );
       const laneX = d.channels === 1 ? d.x : d.x + (c - 0.5) * 0.6;
-      lanes.push({ door: d, laneX, load, off: [] });
+      const onStarts = service[di]?.[c]?.onStarts ?? [];
+      lanes.push({ door: d, laneX, load, off: [], onStarts });
     }
   });
   const offTotal = lanes.reduce((n, l) => n + l.load.off, 0);
@@ -475,7 +642,6 @@ export function simulate(scenario: Scenario, end: number): Run {
     seat,
     from: 0,
   }));
-  const firstOn = new Map<Lane, number>();
   for (const lane of lanes) {
     let t = 0;
     const factor = twoWayFactor(lane.load);
@@ -487,16 +653,14 @@ export function simulate(scenario: Scenario, end: number): Run {
       if (p.y !== aisle) open.push({ seat: { x: p.x, y: p.y }, from: t + 1 });
       t += (lane.door.front ? ALIGHT_FRONT : ALIGHT) * factor;
     }
-    firstOn.set(lane, t);
   }
   for (const lane of lanes) {
-    let t = firstOn.get(lane) ?? 0;
-    const factor = twoWayFactor(lane.load);
     // Riders getting on take the seats free by the time the first of them boards nearest their channel,
     // then the standing room nearest it, rather than walk the length of the bus through everyone else;
     // the first aboard walks farthest, so none has to pass another still finding a place.
     const dist = (p: Point): number => Math.abs(p.x - lane.laneX);
     const dests: Point[] = [];
+    const t = lane.onStarts[0] ?? 0;
     for (let k = 0; k < lane.load.on; k++) {
       const seats = open
         .filter((o) => o.from <= t)
@@ -516,9 +680,8 @@ export function simulate(scenario: Scenario, end: number): Run {
         k,
         queueSpot(lane, k, Math.floor(k / columns(lane))),
         dest,
-        t,
+        lane.onStarts[k] ?? t,
       );
-      t += BOARD * factor;
     });
   }
   for (const p of riders) {
