@@ -55,6 +55,8 @@ export interface Bus {
   doors: Door[];
   seats: Seat[];
   zones: Zone[];
+  /** Standing places, from the bus's source. */
+  standing: number;
   seed: number;
 }
 
@@ -124,7 +126,11 @@ export const BUSES: Record<BusKey, Bus> = {
   // Altoona test of a New York XD40 (bus 1211): 86.0 in front overhang, 283.25 in wheelbase,
   // 120.75 in rear overhang (40 ft 10 in in all), 101.75 in wide, doors 33.7 in and 31.4 in.
   // Door centers and seats traced from New Flyer's "Standard Xcelsior 40' seating layout",
-  // scaled to that length.
+  // scaled to that length. Altoona counts 35 seats besides the driver's (p. 5),
+  // "36 ( 6 fold away for 2 wheelchair positions)" on its form, so the 6 folding seats are among them:
+  // we draw those down in the wheelchair positions, and drop 11 of the drawing's 40 seats to match,
+  // the 5 forward-facing rows nearest ahead of the rear door, opening floor for the 45 standing,
+  // and the last side-facing seat on the street side up front.
   xd40: {
     name: "New Flyer Xcelsior 40 ft",
     detail: "2 doors, 2 channels",
@@ -137,11 +143,8 @@ export const BUSES: Record<BusKey, Bus> = {
       { x: 7.79, w: 0.798, channels: 1, front: false },
     ],
     seats: [
-      ...pairs([10.96, 10.17, 9.57, 8.74, 7.96, 7.17, 6.37, 5.6], [0.32, 0.77]),
-      ...pairs(
-        [10.96, 9.57, 8.74, 6.81, 6.03, 5.22],
-        [XD40_W - 0.77, XD40_W - 0.32],
-      ),
+      ...pairs([10.96, 10.17, 9.57, 8.74, 7.96], [0.32, 0.77]),
+      ...pairs([10.96, 9.57, 8.74, 6.81], [XD40_W - 0.77, XD40_W - 0.32]),
       // The rear bench, five across.
       ...[0.32, 0.77, XD40_W / 2, XD40_W - 0.77, XD40_W - 0.32].map((y) => ({
         x: 11.8,
@@ -149,14 +152,20 @@ export const BUSES: Record<BusKey, Bus> = {
         side: false,
       })),
       // Side-facing seats along the walls up front.
-      ...[3.1, 3.6, 4.1, 4.6].map((x) => ({ x, y: 0.27, side: true })),
+      ...[3.1, 3.6, 4.1].map((x) => ({ x, y: 0.27, side: true })),
       ...[2.99, 3.45, 3.91].map((x) => ({ x, y: XD40_W - 0.27, side: true })),
+      // Three fold-down seats in each wheelchair position, drawn down, as Altoona counts them.
+      ...[1.69, 2.115, 2.54].flatMap((x) => [
+        { x, y: 0.27, side: true },
+        { x, y: XD40_W - 0.27, side: true },
+      ]),
     ],
     // Wheelchair positions, behind the front door on both sides.
     zones: [
       { x0: 1.47, x1: 2.76, street: true },
       { x0: 1.47, x1: 2.76, street: false },
     ],
+    standing: 45,
     seed: 7,
   },
   urbino: {
@@ -169,6 +178,7 @@ export const BUSES: Record<BusKey, Bus> = {
     doors: URBINO_DOORS,
     seats: gridSeats(12.0, 2.55, 2.7, 2.7 + 5.9, URBINO_DOORS),
     zones: [],
+    standing: 18, // As many as were drawn along the aisle before, until this bus's seats are sourced too.
     seed: 11,
   },
 };
@@ -251,22 +261,86 @@ export function scenarioOf(bus: BusKey, version: Version): Scenario {
   };
 }
 
+/** Spacing of standing places, m, along the bus and across it: tight, as the sources' counts are crush loads. */
+export const SPOT_SPACING = 0.38;
+
+/** Whether `p` is in a door's way in, between the door and the aisle's far side. */
+function inDoorway(bus: Bus, p: Point): boolean {
+  const aisle = bus.width / 2;
+  return bus.doors.some(
+    (d) => Math.abs(p.x - d.x) < d.w / 2 + 0.1 && p.y > aisle - 0.25,
+  );
+}
+
+/** How far a rider walks from the nearest door to `p`: in to the aisle, along it, and across. */
+function fromDoors(bus: Bus, p: Point): number {
+  const aisle = bus.width / 2;
+  return Math.min(
+    ...bus.doors.map((d) => Math.abs(p.x - d.x) + Math.abs(p.y - aisle)),
+  );
+}
+
 /**
- * Where riders stand: spots along the aisle, 0.5 m apart, clear of the driver and the rear bench.
+ * Every place a rider could stand: a grid over the floor behind the front door,
+ * clear of the walls, the driver, and the seats and the knees of anyone in them.
+ */
+export function standingRoom(bus: Bus): Point[] {
+  const aisle = bus.width / 2;
+  const first = bus.doors[0];
+  const x0 = first === undefined ? 1.5 : first.x + first.w / 2 + 0.25;
+  const clearOfSeats = (p: Point): boolean =>
+    bus.seats.every((s) =>
+      s.side
+        ? // Side-facing: knees toward the aisle.
+          Math.abs(p.x - s.x) >= 0.4 || Math.abs(p.y - s.y) >= 0.6
+        : Math.abs(p.x - s.x) >= 0.45 || Math.abs(p.y - s.y) >= 0.45,
+    );
+  // Rows along the bus, one on the aisle's center line and the rest out from it to the walls.
+  const ys: number[] = [aisle];
+  for (let k = 1; aisle - k * SPOT_SPACING >= RIDER_REACH; k++)
+    ys.push(aisle - k * SPOT_SPACING, aisle + k * SPOT_SPACING);
+  const room: Point[] = [];
+  for (let x = x0; x < bus.length - RIDER_REACH; x += SPOT_SPACING)
+    for (const y of ys) {
+      const p = { x: Math.round(x * 1000) / 1000, y };
+      if (clearOfSeats(p)) room.push(p);
+    }
+  return room;
+}
+
+/**
+ * Where riders stand: as many places as the bus's source gives, out of its standing room,
+ * in the order they fill, farthest from the doors first, so nobody boarding has to pass someone already standing.
+ * Places off the aisle's center line come first, then the aisle, so it stays passable as long as the numbers allow,
+ * and the doors' ways in last, only as the numbers need.
  * Riders getting on stand here, and so do riders who stay aboard,
  * and riders getting off when any of those stand as the bus arrives.
  */
-function standingSpots(bus: Bus): Point[] {
-  const spots: Point[] = [];
-  for (let x = 2.4; x < bus.length - 1.0; x += 0.5)
-    spots.push({ x, y: bus.width / 2 });
+export function standingSpots(bus: Bus): Point[] {
+  const aisle = bus.width / 2;
+  const room = standingRoom(bus);
+  const tier = (p: Point): number =>
+    inDoorway(bus, p) ? 2 : p.y === aisle ? 1 : 0;
+  const spots = room
+    .map((p) => ({ p, tier: tier(p), far: fromDoors(bus, p) }))
+    .sort((a, b) => a.tier - b.tier || b.far - a.far)
+    .slice(0, bus.standing)
+    .map((o) => o.p);
+  if (spots.length < bus.standing)
+    throw new Error(
+      `${bus.name}: room for ${room.length} standing, short of ${bus.standing}`,
+    );
   return spots;
+}
+
+/** How many riders `bus` seats. */
+export function seatsOf(bus: BusKey): number {
+  return BUSES[bus].seats.length;
 }
 
 /** How many riders `bus` holds: one in each seat and one at each standing spot. */
 export function capacityOf(bus: BusKey): number {
-  const b = BUSES[bus];
-  return b.seats.length + standingSpots(b).length;
+  return seatsOf(bus) + standingSpots(BUSES[bus]).length;
 }
 
 /**
@@ -664,7 +738,8 @@ export function simulate(scenario: Scenario, end: number): Run {
   const aisleStarts: Point[] = [];
   for (let x = 2.2; x < L - 0.8; x += 0.55) aisleStarts.push({ x, y: aisle });
   const aisleLeft = shuffle(aisleStarts, rand);
-  const spots = shuffle(standingSpots(bus), rand);
+  const ordered = standingSpots(bus);
+  const spots = shuffle(ordered, rand);
   // Most riders getting off start seated, but no more than there are seats,
   // and no fewer than leave the rest a standing spot each.
   const seatedOff = Math.min(
@@ -698,14 +773,27 @@ export function simulate(scenario: Scenario, end: number): Run {
       moved = true;
     });
   }
-  // Then they stand, out of the doorways while there is room elsewhere, as everyone getting off and on passes there.
-  const nearDoor = (p: Point): boolean =>
-    lanes.some((l) => Math.abs(p.x - l.laneX) < 0.5);
+  // Then they stand, in the places that fill first, farthest from the doors and off the aisle,
+  // as everyone getting off and on passes the doors and walks the aisle,
+  // but in a seat's way, between it and the aisle, only once nowhere else is left.
+  const blocksSeat = (p: Point): boolean => bus.seats.some((s) => inWay(p, s));
   const stayStanding = [
-    ...spots.filter((p) => !nearDoor(p)),
-    ...spots.filter(nearDoor),
+    ...ordered.filter((p) => !blocksSeat(p)),
+    ...ordered.filter(blocksSeat),
   ].slice(0, stayTotal - staySeats.length);
   let spotsLeft = spots.filter((p) => !stayStanding.includes(p));
+  // As with seats, each moves over toward the wall, trading places with a free spot beyond it across the bus,
+  // so nobody getting off or on walks through one.
+  for (let moved = true; moved;) {
+    moved = false;
+    stayStanding.forEach((s, i) => {
+      const w = spotsLeft.find((w) => inWay(s, w));
+      if (w === undefined) return;
+      stayStanding[i] = w;
+      spotsLeft[spotsLeft.indexOf(w)] = s;
+      moved = true;
+    });
+  }
   const startOf = (p: Point, seat: boolean, spot: boolean): Start => ({
     x: p.x,
     y: p.y,
@@ -819,7 +907,9 @@ export function simulate(scenario: Scenario, end: number): Run {
         dests.unshift(seat.seat);
         continue;
       }
-      standing.sort((a, b) => dist(a.spot) - dist(b.spot));
+      // Standing, the nearest by the walk in, along the aisle and across it, so the last aboard stands nearest the aisle.
+      const walk = (p: Point): number => dist(p) + Math.abs(p.y - aisle);
+      standing.sort((a, b) => walk(a.spot) - walk(b.spot));
       const spot = standing.find((o) => o.from <= t);
       if (spot === undefined) break;
       standing.splice(standing.indexOf(spot), 1);
@@ -876,22 +966,25 @@ export function simulate(scenario: Scenario, end: number): Run {
     best.take();
     chosen.get(lane)?.push(best.p);
   }
-  // Nobody getting on stands while a seat is left empty: of those standing, the last aboard takes it instead.
+  // Nobody getting on stands while a seat is left empty: of those standing, the first to board once it is free takes it,
+  // or else the last aboard, so whoever takes it has as long as there is to walk there before the bus leaves.
   const isSeat = (p: Point): boolean =>
     bus.seats.some((s) => s.x === p.x && s.y === p.y);
   for (const o of [...open].sort((a, b) => a.from - b.from)) {
-    let last: { dests: Point[]; k: number; start: number } | undefined;
+    let taker: { dests: Point[]; k: number; start: number } | undefined;
+    const better = (start: number, than: number): boolean =>
+      start >= o.from ? than < o.from || start < than : start > than;
     for (const lane of lanes) {
       const dests = chosen.get(lane) ?? [];
       for (let k = 0; k < dests.length; k++) {
         const start = lane.onStarts[k] ?? 0;
         if (isSeat(dests[k] as Point)) continue;
-        if (last === undefined || start > last.start)
-          last = { dests, k, start };
+        if (taker === undefined || better(start, taker.start))
+          taker = { dests, k, start };
       }
     }
-    if (last === undefined) break;
-    last.dests[last.k] = o.seat;
+    if (taker === undefined) break;
+    taker.dests[taker.k] = o.seat;
   }
   for (const lane of lanes) {
     const t = lane.onStarts[0] ?? 0;

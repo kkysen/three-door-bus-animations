@@ -6,6 +6,8 @@ import { BUS_VIEW, PX } from "./scene.ts";
 import {
   alightTime,
   capacityOf,
+  seatsOf,
+  standingSpots,
   STANDEE,
   standees,
   standeeSeconds,
@@ -902,12 +904,38 @@ describe("riders on board", () => {
     version: Version = "conservative",
   ): Scenario => ({ bus, onBoard, alighting, boarding, version, fare });
 
-  test("each bus's capacity is its seats and standing spots", () => {
-    expect(BUSES.xd40.seats.length).toBe(40);
-    expect(capacityOf("xd40")).toBe(59);
-    expect(BUSES.urbino.seats.length).toBe(26);
+  test("each bus's capacity is its seats and standing spots, as its source gives them", () => {
+    // Altoona's report on bus 1211-P (p. 5): 36 seats with the driver's, 6 of them folding, and 45 standing.
+    expect(seatsOf("xd40")).toBe(35);
+    expect(standingSpots(BUSES.xd40).length).toBe(45);
+    expect(capacityOf("xd40")).toBe(80);
+    // The `urbino`'s seats are not yet sourced.
+    expect(seatsOf("urbino")).toBe(26);
+    expect(standingSpots(BUSES.urbino).length).toBe(18);
     expect(capacityOf("urbino")).toBe(44);
   });
+
+  test.each(KEYS)(
+    "%s: standing spots are on the floor, apart, and clear of the seats and the driver",
+    (key) => {
+      const bus = BUSES[key];
+      const spots = standingSpots(bus);
+      for (const p of spots) {
+        expect(p.x - RIDER_REACH).toBeGreaterThan(0);
+        expect(p.x + RIDER_REACH).toBeLessThanOrEqual(bus.length);
+        expect(p.y - RIDER_REACH).toBeGreaterThanOrEqual(0);
+        expect(p.y + RIDER_REACH).toBeLessThanOrEqual(bus.width);
+        // Behind the front door, where the driver sits.
+        expect(p.x).toBeGreaterThan(bus.doors[0]?.x ?? 0);
+        for (const s of bus.seats)
+          expect(Math.hypot(p.x - s.x, p.y - s.y)).toBeGreaterThan(0.4);
+      }
+      spots.forEach((p, a) => {
+        for (const q of spots.slice(a + 1))
+          expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThan(0.37);
+      });
+    },
+  );
 
   test("fewer on board than get off, or more than fit, throws", () => {
     const fare: Fare = { policy: "offboard" };
@@ -915,8 +943,8 @@ describe("riders on board", () => {
     expect(() => dwellOf(few)).toThrow(/fewer than the 6 getting off/);
     expect(() => simulate(few, 10)).toThrow(/fewer than the 6 getting off/);
     // Too many as the bus arrives, and too many as it leaves.
-    expect(() => dwellOf(ride("xd40", 60, 0, 0, fare))).toThrow(
-      /capacity of 59/,
+    expect(() => dwellOf(ride("xd40", 81, 0, 0, fare))).toThrow(
+      /capacity of 80/,
     );
     const after = ride("urbino", 40, 0, 5, fare);
     expect(() => dwellOf(after)).toThrow(/capacity of 44/);
@@ -925,31 +953,39 @@ describe("riders on board", () => {
 
   test("the standee surcharge applies exactly when anyone stands", () => {
     const fare: Fare = { policy: "offboard" };
-    // The `xd40` has 40 seats: 40 aboard sit, 41 do not, whether on arriving or on leaving.
-    expect(standees(ride("xd40", 40, 20, 20, fare))).toBe(false);
-    expect(standees(ride("xd40", 41, 20, 20, fare))).toBe(true);
-    expect(standees(ride("xd40", 30, 20, 30, fare))).toBe(false);
-    expect(standees(ride("xd40", 30, 20, 31, fare))).toBe(true);
-    // 40 aboard, 20 off and 20 on, nobody stands: the defaults' 56.7 s, the rear channel's (15 * 1.75 + 12 * 1.75) * 1.2.
-    expect(dwellOf(ride("xd40", 40, 20, 20, fare))).toBeCloseTo(56.7, 9);
-    // 41 aboard, so one stands: 0.5 s more per rider, before the two-way factor.
+    // The `xd40` has 35 seats: 35 aboard sit, 36 do not, whether on arriving or on leaving.
+    expect(standees(ride("xd40", 35, 20, 20, fare))).toBe(false);
+    expect(standees(ride("xd40", 36, 20, 20, fare))).toBe(true);
+    expect(standees(ride("xd40", 30, 20, 25, fare))).toBe(false);
+    expect(standees(ride("xd40", 30, 20, 26, fare))).toBe(true);
+    // 35 aboard, 20 off and 20 on, nobody stands: the defaults' 56.7 s, the rear channel's (15 * 1.75 + 12 * 1.75) * 1.2.
+    expect(dwellOf(ride("xd40", 35, 20, 20, fare))).toBeCloseTo(56.7, 9);
+    // 36 aboard, so one stands: 0.5 s more per rider, before the two-way factor.
     // Rear (15 off, 12 on): (15 * (1.75 + 0.5) + 12 * (1.75 + 0.5)) * 1.2 = 60.75 * 1.2 = 72.9 s;
     // front (5 off, 8 on): (5 * (2.5 + 0.5) + 8 * (1.75 + 0.5)) * 1.2 = 33 * 1.2 = 39.6 s.
-    expect(dwellOf(ride("xd40", 41, 20, 20, fare))).toBeCloseTo(72.9, 9);
+    expect(dwellOf(ride("xd40", 36, 20, 20, fare))).toBeCloseTo(72.9, 9);
+    // 40 aboard sat everyone with the 40 seats drawn before, at 56.7 s; with 35, 5 stand, so 72.9 s.
+    expect(dwellOf(ride("xd40", 40, 20, 20, fare))).toBeCloseTo(72.9, 9);
     expect(STANDEE).toBe(0.5);
   });
 
-  // For each bus and policy: nobody staying, the seats just full, one standing, and the bus full after the stop.
+  // For each bus and policy: nobody staying, the seats just full, one standing, the bus full after the stop,
+  // and full both arriving and leaving, every seat and standing spot taken.
   const CROWDS = KEYS.flatMap((bus) =>
     POLICIES.flatMap((fare) => {
       const alighting = 10;
       const boarding = 15;
-      const seats = BUSES[bus].seats.length;
+      const seats = seatsOf(bus);
       const full = capacityOf(bus) - boarding + alighting;
-      return [alighting, seats, seats + 1, full].map((onBoard) => ({
-        name: `${bus} ${fare.policy} ${onBoard} aboard`,
-        s: ride(bus, onBoard, alighting, boarding, fare),
-      }));
+      return [alighting, seats, seats + 1, full]
+        .map((onBoard) => ({
+          name: `${bus} ${fare.policy} ${onBoard} aboard`,
+          s: ride(bus, onBoard, alighting, boarding, fare),
+        }))
+        .concat({
+          name: `${bus} ${fare.policy} full, 15 off and 15 on`,
+          s: ride(bus, capacityOf(bus), 15, 15, fare),
+        });
     }),
   ).concat([
     {
@@ -959,14 +995,16 @@ describe("riders on board", () => {
     },
     {
       name: "xd40 offboard split, full on arriving",
-      s: ride("xd40", 59, 30, 30, { policy: "offboard" }, "split"),
+      s: ride("xd40", 80, 30, 30, { policy: "offboard" }, "split"),
     },
   ]);
 
   test.each(CROWDS)(
     "$name: riders who stay never move, and riders on find their own places",
     ({ s }) => {
-      const r = simulate(s, endOf([s]));
+      // At crush loads riders getting on squeeze past those standing slowly, and the last can still be walking in
+      // when the drawing ends, so this runs on 20 s more: what matters here is that nobody stalls for good.
+      const r = simulate(s, endOf([s]) + 20);
       expect(r.tracks.length).toBe(s.onBoard + s.boarding);
       const stays = r.tracks.filter((t) => t.kind === "stay");
       expect(stays.length).toBe(s.onBoard - s.alighting);
@@ -1021,6 +1059,19 @@ describe("riders on board", () => {
             Math.abs(sy) < Math.abs(oy);
           expect(beyond).toBe(false);
         }
+      }
+      // Nobody stalls: by the end, every rider getting on has reached a seat or a standing spot and stopped there.
+      const bus = BUSES[s.bus];
+      const allPlaces = [...bus.seats, ...standingSpots(bus)];
+      for (const tr of ons) {
+        const x = tr.x[last] as number;
+        const y = tr.y[last] as number;
+        expect(tr.x[last - 1]).toBe(x);
+        expect(tr.y[last - 1]).toBe(y);
+        const placed = allPlaces.some(
+          (p) => Math.hypot(p.x - x, p.y - y) < 1e-3,
+        );
+        expect(placed).toBe(true);
       }
       expect(r.dwell).toBeCloseTo(dwellOf(s), 9);
     },
