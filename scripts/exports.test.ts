@@ -108,12 +108,13 @@ describe("index.html", () => {
     ).toBeGreaterThan(10_000);
   });
 
-  // `index.html` links Yaldevi's stylesheet from Google Fonts, as it has since its first commit,
-  // so the page is not wholly self-contained: decided by the user, not by this test.
-  test.failing("it links no stylesheet from elsewhere", async () => {
+  // Yaldevi's stylesheet from Google Fonts is the one allowed: the page is meant to load it from there.
+  test("it links no stylesheet from elsewhere but Google Fonts", async () => {
     const html = await Bun.file(PAGE).text();
-    const sheets = tags(html, "link").filter((t) =>
-      /\brel=["']?stylesheet/i.test(t),
+    const sheets = tags(html, "link").filter(
+      (t) =>
+        /\brel=["']?stylesheet/i.test(t) &&
+        !/\bhref=["']?https:\/\/fonts\.googleapis\.com\//i.test(t),
     );
     expect(sheets).toEqual([]);
     expect(html).not.toContain("@import");
