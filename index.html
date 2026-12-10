@@ -317,6 +317,25 @@
       .more {
         margin-top: -8px;
       }
+      /* Embedded, only the comparison shows; locked, each bus's settings show in words, not as controls. */
+      .embed .page-only,
+      .summary,
+      .lock .setup,
+      .lock .more {
+        display: none;
+      }
+      .embed main {
+        padding-block: 8px;
+      }
+      .lock .summary {
+        display: block;
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .lock .stage {
+        grid-template-columns: minmax(0, 1fr);
+      }
       .plan {
         overflow-x: auto;
       }
@@ -440,7 +459,7 @@
   </head>
   <body>
     <main>
-      <div>
+      <div class="page-only">
         <h1>Three Doors Open: A Busy Stop</h1>
         <ul class="lede">
           <li>TCQSM's rates are used per channel</li>
@@ -506,7 +525,7 @@
         <button id="add" type="button" class="secondary">Add a bus</button>
       </div>
 
-      <div class="notes">
+      <div class="notes page-only">
         <p>
           <strong>Timing.</strong> Each channel takes 1.75 s per rider getting
           on or off, and 2.5 s per rider getting off at the front door (TCQSM
@@ -570,7 +589,7 @@
         </p>
       </div>
 
-      <section class="channels" id="channels">
+      <section class="channels page-only" id="channels">
         <div>
           <h1>Door channels</h1>
           <p class="lede">
@@ -586,7 +605,7 @@
           drawn about 0.5 m across, at 2× speed.
         </p>
       </section>
-      <footer class="notes">
+      <footer class="notes page-only">
         <p><strong>Downloads</strong></p>
         <ul class="downloads">
           <li>

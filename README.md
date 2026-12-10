@@ -53,6 +53,33 @@ those getting off at most those on board, and nobody over its capacity.
 With no `b`, the page shows the two buses above.
 Changing a setting on the page rewrites its URL, so it can be copied to share the comparison.
 
+### Embedding
+
+`embed` shows only the comparison, without the page's title, intro, notes, door channels figure, and downloads,
+and `lock` hides each bus's controls and the buttons to add and remove buses,
+showing each bus's settings in words instead, for a fixed figure.
+Both are flags, taking no value: `?embed&lock&b=xd40.20.20.20.off.c`.
+
+In a frame, the page posts its height to the page around it whenever that changes,
+as `{ type: "three-door-bus:height", height }`, `height` in CSS pixels.
+This sizes each frame on a host page to fit, however many it has,
+with the page's deployed URL in place of `index.html`:
+
+```html
+<iframe
+  src="index.html?embed&b=xd40.20.20.20.off.c&b=urbino.20.20.20.off.c"
+  title="Bus stop"
+  style="width: 100%; border: 0"
+></iframe>
+<script>
+  addEventListener("message", (e) => {
+    if (e.data?.type !== "three-door-bus:height") return;
+    for (const f of document.querySelectorAll("iframe"))
+      if (f.contentWindow === e.source) f.style.height = `${e.data.height}px`;
+  });
+</script>
+```
+
 ## Working on it
 
 ```sh

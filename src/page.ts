@@ -81,6 +81,8 @@ interface Item {
   parts: Parts | null;
   section: HTMLElement;
   num: HTMLElement;
+  /** The bus's settings in words, shown in place of its controls when they are locked. */
+  summary: HTMLElement;
   title: HTMLElement;
   detail: HTMLElement;
   clock: HTMLElement;
@@ -118,6 +120,7 @@ let ticks: { tick: HTMLElement; at: number }[] = [];
 /** A new bus at the end of the list, not yet drawn. */
 function addBus(scenario: Scenario): Item {
   const num = h("span", { className: "num" });
+  const summary = h("p", { className: "summary" });
   const title = h("span");
   const detail = h("span", { className: "detail" });
   const clock = h("span", { className: "clock" }, "0.0 s");
@@ -127,6 +130,7 @@ function addBus(scenario: Scenario): Item {
     "section",
     { className: "bus" },
     h("header", {}, h("h2", {}, num, title, " ", detail), clock),
+    summary,
     stage,
   );
   const barLabel = h("span");
@@ -148,6 +152,7 @@ function addBus(scenario: Scenario): Item {
     parts: null,
     section,
     num,
+    summary,
     title,
     detail,
     clock,
@@ -161,6 +166,15 @@ function addBus(scenario: Scenario): Item {
   stage.append(setupFor(item));
   items.push(item);
   return item;
+}
+
+/** `s`'s settings in a line: riders, fares, and crowding where it applies. */
+function summaryOf(s: Scenario): string {
+  const riders = `${s.onBoard} aboard, ${s.alighting} off, ${s.boarding} on`;
+  if (s.fare.policy === "front")
+    return `${riders} · Front door, ${FARE_METHODS[s.fare.method].label.toLowerCase()}`;
+  const fare = FARES.find(([p]) => p === s.fare.policy)?.[1] ?? "";
+  return `${riders} · ${fare} · ${s.version === "split" ? "Split" : "Conservative"}`;
 }
 
 /** A dropdown of `options`, each a value and its label. */
@@ -242,6 +256,7 @@ function setupFor(item: Item): HTMLElement {
     methodField.hidden = s.fare.policy !== "front";
     crowdField.hidden = s.fare.policy === "front";
     remove.disabled = items.length < 2;
+    item.summary.textContent = summaryOf(s);
   };
 
   /** The scenario the controls show, `changed` the one just set, kept within the bus. */
@@ -554,5 +569,20 @@ need(document, "#add", HTMLButtonElement).addEventListener("click", () => {
 
 channels();
 const settings = parseSettings(location.search);
+// `embed` shows only the comparison, and `lock` hides its controls, for a fixed figure.
+document.documentElement.classList.toggle("embed", settings.embed);
+document.documentElement.classList.toggle("lock", settings.lock);
 for (const scenario of settings.scenarios) addBus(scenario);
 changed(true);
+
+// In a frame, the page tells the page around it its height whenever that changes, so the frame can fit it.
+if (window.parent !== window) {
+  const main = need(document, "main", HTMLElement);
+  let posted = 0;
+  new ResizeObserver(() => {
+    const height = Math.ceil(main.getBoundingClientRect().height);
+    if (height === posted) return;
+    posted = height;
+    window.parent.postMessage({ type: "three-door-bus:height", height }, "*");
+  }).observe(main);
+}
