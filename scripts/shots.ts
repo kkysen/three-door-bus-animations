@@ -9,7 +9,9 @@ import { chromium, type ViewportSize } from "playwright";
 
 const [pagePath, outdir, ...times] = process.argv.slice(2);
 if (pagePath === undefined || outdir === undefined) {
-  console.error("usage: bun scripts/shots.ts <page.html> <outdir> [seconds...]");
+  console.error(
+    "usage: bun scripts/shots.ts <page.html> <outdir> [seconds...]",
+  );
   process.exit(2);
 }
 const moments = (times.length > 0 ? times : ["1", "4", "8"]).map(Number);
@@ -22,7 +24,10 @@ await mkdir(outdir, { recursive: true });
 const browser = await chromium.launch({ channel: "chromium-headless-shell" });
 const errors: string[] = [];
 for (const device of devices) {
-  const page = await browser.newPage({ viewport: device.viewport, deviceScaleFactor: device.scale });
+  const page = await browser.newPage({
+    viewport: device.viewport,
+    deviceScaleFactor: device.scale,
+  });
   page.on("pageerror", (e) => errors.push(`${device.name}: ${e.message}`));
   page.on("console", (msg) => {
     if (msg.type() === "error") errors.push(`${device.name}: ${msg.text()}`);
@@ -36,7 +41,10 @@ for (const device of devices) {
   for (const seconds of moments) {
     await page.clock.runFor(Math.max(0, seconds - at) * 1000);
     at = seconds;
-    await page.screenshot({ path: `${outdir}/${device.name}-${seconds}s.png`, fullPage: true });
+    await page.screenshot({
+      path: `${outdir}/${device.name}-${seconds}s.png`,
+      fullPage: true,
+    });
   }
   await page.close();
 }

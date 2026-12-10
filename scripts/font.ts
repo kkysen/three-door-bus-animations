@@ -20,7 +20,8 @@ export function fontDir(): string {
   return join(base, "three-door-bus-animations", "fonts");
 }
 
-const sha256 = (data: Uint8Array): string => new Bun.CryptoHasher("sha256").update(data).digest("hex");
+const sha256 = (data: Uint8Array): string =>
+  new Bun.CryptoHasher("sha256").update(data).digest("hex");
 
 /** The variable font's bytes, downloaded once and checked against its pinned hash every time. */
 export async function yaldevi(): Promise<Uint8Array> {
@@ -35,7 +36,10 @@ export async function yaldevi(): Promise<Uint8Array> {
   if (!response.ok) throw new Error(`${YALDEVI.url}: HTTP ${response.status}`);
   const data = new Uint8Array(await response.arrayBuffer());
   const digest = sha256(data);
-  if (digest !== YALDEVI.sha256) throw new Error(`${YALDEVI.url} has SHA-256 ${digest}, not ${YALDEVI.sha256}`);
+  if (digest !== YALDEVI.sha256)
+    throw new Error(
+      `${YALDEVI.url} has SHA-256 ${digest}, not ${YALDEVI.sha256}`,
+    );
   await mkdir(dir, { recursive: true });
   const partial = `${path}.partial`;
   await Bun.write(partial, data);
@@ -49,16 +53,28 @@ export async function yaldevi(): Promise<Uint8Array> {
  * `typst` reads no font from an SVG and sets a variable font at its default weight, Yaldevi's lightest,
  * unless told the weight as a variation, so each weight used is also given that way.
  */
-export async function fontStyle(text: string, weights: number[]): Promise<string> {
+export async function fontStyle(
+  text: string,
+  weights: number[],
+): Promise<string> {
   // `subset-font` reads the format from the bytes as a `Buffer`, and fails on a bare `Uint8Array`.
-  const cut = await subsetFont(Buffer.from(await yaldevi()), [...new Set(text)].sort().join(""), {
-    targetFormat: "woff2",
-    variationAxes: { wght: { min: Math.min(...weights), max: Math.max(...weights) } },
-    noHinting: true,
-  });
+  const cut = await subsetFont(
+    Buffer.from(await yaldevi()),
+    [...new Set(text)].sort().join(""),
+    {
+      targetFormat: "woff2",
+      variationAxes: {
+        wght: { min: Math.min(...weights), max: Math.max(...weights) },
+      },
+      noHinting: true,
+    },
+  );
   const face = `@font-face{font-family:${YALDEVI.name};src:url(data:font/woff2;base64,${Buffer.from(cut).toString("base64")})}`;
   const variations = weights
-    .map((w, i) => `${i === 0 ? "text" : `[font-weight="${w}"]`}{font-variation-settings:'wght' ${w}}`)
+    .map(
+      (w, i) =>
+        `${i === 0 ? "text" : `[font-weight="${w}"]`}{font-variation-settings:'wght' ${w}}`,
+    )
     .join("");
   return face + variations;
 }

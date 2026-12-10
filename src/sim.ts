@@ -76,14 +76,30 @@ const pairs = (xs: number[], ys: number[]): Seat[] =>
   xs.flatMap((x) => ys.map((y) => ({ x, y, side: false })));
 
 /** Seats in pairs on both sides of the aisle, clear of the wheels, the doors, the driver, and the wheelchair area. */
-function gridSeats(length: number, W: number, frontAxle: number, rearAxle: number, doors: Door[]): Seat[] {
+function gridSeats(
+  length: number,
+  W: number,
+  frontAxle: number,
+  rearAxle: number,
+  doors: Door[],
+): Seat[] {
   const seats: Seat[] = [];
   const first = doors[0];
   const blocked = (x: number, side: "street" | "curb"): boolean => {
-    if (Math.abs(x - frontAxle) < 0.75 || Math.abs(x - rearAxle) < 0.75) return true;
-    if (side === "curb" && doors.some((d) => Math.abs(x - d.x) < d.w / 2 + 0.45)) return true;
+    if (Math.abs(x - frontAxle) < 0.75 || Math.abs(x - rearAxle) < 0.75)
+      return true;
+    if (
+      side === "curb" &&
+      doors.some((d) => Math.abs(x - d.x) < d.w / 2 + 0.45)
+    )
+      return true;
     if (side === "street" && x < 2.0) return true; // driver
-    if (side === "curb" && first !== undefined && x < first.x + first.w / 2 + 1.6) return true; // wheelchair area
+    if (
+      side === "curb" &&
+      first !== undefined &&
+      x < first.x + first.w / 2 + 1.6
+    )
+      return true; // wheelchair area
     return false;
   };
   for (let x = 1.9; x < length - 0.7; x += 0.78) {
@@ -124,9 +140,16 @@ export const BUSES: Record<BusKey, Bus> = {
     ],
     seats: [
       ...pairs([10.96, 10.17, 9.57, 8.74, 7.96, 7.17, 6.37, 5.6], [0.32, 0.77]),
-      ...pairs([10.96, 9.57, 8.74, 6.81, 6.03, 5.22], [XD40_W - 0.77, XD40_W - 0.32]),
+      ...pairs(
+        [10.96, 9.57, 8.74, 6.81, 6.03, 5.22],
+        [XD40_W - 0.77, XD40_W - 0.32],
+      ),
       // The rear bench, five across.
-      ...[0.32, 0.77, XD40_W / 2, XD40_W - 0.77, XD40_W - 0.32].map((y) => ({ x: 11.8, y, side: false })),
+      ...[0.32, 0.77, XD40_W / 2, XD40_W - 0.77, XD40_W - 0.32].map((y) => ({
+        x: 11.8,
+        y,
+        side: false,
+      })),
       // Side-facing seats along the walls up front.
       ...[3.1, 3.6, 4.1, 4.6].map((x) => ({ x, y: 0.27, side: true })),
       ...[2.99, 3.45, 3.91].map((x) => ({ x, y: XD40_W - 0.27, side: true })),
@@ -273,7 +296,10 @@ export function dwellOf(bus: Bus, version: Version): number {
   let dwell = 0;
   bus.doors.forEach((d, di) => {
     for (const load of bus.load[version][di] ?? []) {
-      dwell = Math.max(dwell, load.off * (d.front ? ALIGHT_FRONT : ALIGHT) + load.on * BOARD);
+      dwell = Math.max(
+        dwell,
+        load.off * (d.front ? ALIGHT_FRONT : ALIGHT) + load.on * BOARD,
+      );
     }
   });
   return dwell;
@@ -295,7 +321,10 @@ export function simulate(key: BusKey, version: Version, end: number): Run {
   bus.doors.forEach((d, di) => {
     for (let c = 0; c < d.channels; c++) {
       const load = bus.load[version][di]?.[c];
-      if (load === undefined) throw new Error(`${key} ${version}: no load for door ${di} channel ${c}`);
+      if (load === undefined)
+        throw new Error(
+          `${key} ${version}: no load for door ${di} channel ${c}`,
+        );
       const laneX = d.channels === 1 ? d.x : d.x + (c - 0.5) * 0.6;
       lanes.push({ door: d, laneX, load, off: [] });
     }
@@ -305,12 +334,16 @@ export function simulate(key: BusKey, version: Version, end: number): Run {
   const standing: Point[] = [];
   for (let x = 2.2; x < L - 0.8; x += 0.55) standing.push({ x, y: aisle });
   const seated = Math.ceil(offTotal * 0.6);
-  const starts = [...seats.slice(0, seated), ...shuffle(standing, rand).slice(0, offTotal)].slice(0, offTotal);
+  const starts = [
+    ...seats.slice(0, seated),
+    ...shuffle(standing, rand).slice(0, offTotal),
+  ].slice(0, offTotal);
   // From the front of the bus back, each lane takes as many of the riders as it lets off, in order:
   // the way riders use the door nearest them while each door still lets off its share,
   // and no rider walks past another door, and the riders queued for it, to reach one farther away.
   const pool = starts.map((p) => ({ ...p })).sort((a, b) => a.x - b.x);
-  for (const lane of [...lanes].sort((a, b) => a.laneX - b.laneX)) lane.off = pool.splice(0, lane.load.off);
+  for (const lane of [...lanes].sort((a, b) => a.laneX - b.laneX))
+    lane.off = pool.splice(0, lane.load.off);
   const freeSeats = seats.slice(seated);
   const freeStanding: Point[] = [];
   for (let x = 2.4; x < L - 1.0; x += 0.5) freeStanding.push({ x, y: aisle });
@@ -331,7 +364,14 @@ export function simulate(key: BusKey, version: Version, end: number): Run {
   };
 
   const riders: Rider[] = [];
-  const add = (kind: RiderKind, lane: Lane, k: number, home: Point, dest: Point, start: number): void => {
+  const add = (
+    kind: RiderKind,
+    lane: Lane,
+    k: number,
+    home: Point,
+    dest: Point,
+    start: number,
+  ): void => {
     riders.push({
       kind,
       lane,
@@ -354,11 +394,16 @@ export function simulate(key: BusKey, version: Version, end: number): Run {
   };
   // Riders getting off go first at each channel, and leave their seats free for riders getting on,
   // a second after their turn to go comes, by when they are up and in the aisle.
-  const open: { seat: Point; from: number }[] = freeSeats.map((seat) => ({ seat, from: 0 }));
+  const open: { seat: Point; from: number }[] = freeSeats.map((seat) => ({
+    seat,
+    from: 0,
+  }));
   const firstOn = new Map<Lane, number>();
   for (const lane of lanes) {
     let t = 0;
-    lane.off.sort((a, b) => Math.abs(a.x - lane.laneX) - Math.abs(b.x - lane.laneX));
+    lane.off.sort(
+      (a, b) => Math.abs(a.x - lane.laneX) - Math.abs(b.x - lane.laneX),
+    );
     for (const p of lane.off) {
       add("off", lane, 0, { x: p.x, y: p.y }, { x: p.x, y: p.y }, t);
       if (p.y !== aisle) open.push({ seat: { x: p.x, y: p.y }, from: t + 1 });
@@ -374,20 +419,34 @@ export function simulate(key: BusKey, version: Version, end: number): Run {
     const dist = (p: Point): number => Math.abs(p.x - lane.laneX);
     const dests: Point[] = [];
     for (let k = 0; k < lane.load.on; k++) {
-      const seats = open.filter((o) => o.from <= t).sort((a, b) => dist(a.seat) - dist(b.seat));
+      const seats = open
+        .filter((o) => o.from <= t)
+        .sort((a, b) => dist(a.seat) - dist(b.seat));
       const seat = seats[0];
       if (seat !== undefined) open.splice(open.indexOf(seat), 1);
-      const dest = seat?.seat ?? standingLeft.sort((a, b) => dist(a) - dist(b)).shift();
-      if (dest === undefined) throw new Error(`${key}: nowhere left to sit or stand`);
+      const dest =
+        seat?.seat ?? standingLeft.sort((a, b) => dist(a) - dist(b)).shift();
+      if (dest === undefined)
+        throw new Error(`${key}: nowhere left to sit or stand`);
       dests.unshift(dest);
     }
     dests.forEach((dest, k) => {
-      add("on", lane, k, queueSpot(lane, k, Math.floor(k / columns(lane))), dest, t);
+      add(
+        "on",
+        lane,
+        k,
+        queueSpot(lane, k, Math.floor(k / columns(lane))),
+        dest,
+        t,
+      );
       t += BOARD;
     });
   }
   for (const p of riders) {
-    p.away = { dx: p.kind === "off" ? 0.5 + rand() * 0.6 : 0, dy: 1.6 + rand() * 0.5 };
+    p.away = {
+      dx: p.kind === "off" ? 0.5 + rand() * 0.6 : 0,
+      dy: 1.6 + rand() * 0.5,
+    };
     // Off the bus, a rider steps aside along the curb, clear of the riders waiting to board.
     p.side = p.kind === "off" && p.home.x < p.lane.laneX ? -1 : 1;
   }
@@ -408,7 +467,8 @@ export function simulate(key: BusKey, version: Version, end: number): Run {
       const spot = lane.laneX + dir * 0.5 * (ahead + 1);
       // Until the line in the aisle has moved up past them, riders stay where they are,
       // rather than walk away from the door to the end of it.
-      if (dir * (spot - p.home.x) > 0 && p.x === p.home.x && p.y === p.home.y) return [];
+      if (dir * (spot - p.home.x) > 0 && p.x === p.home.x && p.y === p.home.y)
+        return [];
       return [
         { x: p.x, y: aisle },
         { x: spot, y: aisle },
@@ -418,14 +478,21 @@ export function simulate(key: BusKey, version: Version, end: number): Run {
     // rather than all shuffle across to fill the place of the one gone.
     const cols = columns(lane);
     const ahead = riders.filter(
-      (q) => q.lane === lane && q.kind === "on" && q.phase === "wait" && q.k < p.k && q.k % cols === p.k % cols,
+      (q) =>
+        q.lane === lane &&
+        q.kind === "on" &&
+        q.phase === "wait" &&
+        q.k < p.k &&
+        q.k % cols === p.k % cols,
     ).length;
     return [queueSpot(lane, p.k, ahead)];
   };
 
   // Whether `q`'s turn came after `p`'s, or at the same moment with `q` listed after `p`:
   // of two riders on their way, the one whose turn came later gives way.
-  const after = (q: Rider, p: Rider): boolean => q.start > p.start || (q.start === p.start && riders.indexOf(q) > riders.indexOf(p));
+  const after = (q: Rider, p: Rider): boolean =>
+    q.start > p.start ||
+    (q.start === p.start && riders.indexOf(q) > riders.indexOf(p));
   // Walk along the path at up to `top`, but wait rather than walk into someone close ahead.
   // A rider speeds up at `STRIDE` from a standstill, and slows at it to stop at the end of the path,
   // rather than starting and stopping at full speed.
@@ -436,7 +503,11 @@ export function simulate(key: BusKey, version: Version, end: number): Run {
       remaining += Math.hypot(q.x - from.x, q.y - from.y);
       from = q;
     }
-    p.speed = Math.min(top, Math.sqrt(2 * STRIDE * remaining), p.speed + STRIDE * dt);
+    p.speed = Math.min(
+      top,
+      Math.sqrt(2 * STRIDE * remaining),
+      p.speed + STRIDE * dt,
+    );
     let budget = p.speed * dt;
     while (p.path.length > 0 && budget > 0) {
       const tgt = p.path[0] as Point;
@@ -532,13 +603,15 @@ export function simulate(key: BusKey, version: Version, end: number): Run {
       step(p, DT, WALK * (p.phase === "go" ? 1.6 : 1));
       // Anyone standing in line faces their door.
       if (p.phase === "wait" && p.path.length === 0) {
-        p.face = p.kind === "on" ? -Math.PI / 2 : Math.atan2(0, p.lane.laneX - p.x);
+        p.face =
+          p.kind === "on" ? -Math.PI / 2 : Math.atan2(0, p.lane.laneX - p.x);
       }
       let turn = p.face - p.heading;
       while (turn > Math.PI) turn -= 2 * Math.PI;
       while (turn < -Math.PI) turn += 2 * Math.PI;
       p.heading += Math.max(-TURN * DT, Math.min(TURN * DT, turn));
-      if (p.kind === "off" && p.phase === "go" && p.path.length === 0) p.opacity = Math.max(0, p.opacity - DT * 0.8);
+      if (p.kind === "off" && p.phase === "go" && p.path.length === 0)
+        p.opacity = Math.max(0, p.opacity - DT * 0.8);
     }
     record(i);
   }

@@ -1,9 +1,29 @@
 // The interactive page: both buses at the same stop on a shared clock, and the door channels figure.
 
-import { type Attrs, busFrame, busScene, channelFrame, channelScene, type El, serialize } from "./scene.ts";
-import { BUSES, type BusKey, endOf, type Run, simulate, VERSIONS, type Version } from "./sim.ts";
+import {
+  type Attrs,
+  busFrame,
+  busScene,
+  channelFrame,
+  channelScene,
+  type El,
+  serialize,
+} from "./scene.ts";
+import {
+  BUSES,
+  type BusKey,
+  endOf,
+  type Run,
+  simulate,
+  VERSIONS,
+  type Version,
+} from "./sim.ts";
 
-function need<T extends Element>(root: ParentNode, selector: string, type: { new (): T }): T {
+function need<T extends Element>(
+  root: ParentNode,
+  selector: string,
+  type: { new (): T },
+): T {
   const found = root.querySelector(selector);
   if (!(found instanceof type)) throw new Error(`missing ${selector}`);
   return found;
@@ -42,7 +62,10 @@ const runs = new Map<Version, { end: number; runs: Run[] }>();
 function runsOf(version: Version): { end: number; runs: Run[] } {
   const found = runs.get(version);
   if (found !== undefined) return found;
-  const end = endOf(KEYS.map((k) => BUSES[k]), version);
+  const end = endOf(
+    KEYS.map((k) => BUSES[k]),
+    version,
+  );
   const made = { end, runs: KEYS.map((k) => simulate(k, version, end)) };
   runs.set(version, made);
   return made;
@@ -61,7 +84,10 @@ function drawVersion(version: Version): void {
     const key = run.key;
     const root = need(document, `#bus-${key}`, HTMLElement);
     const title = need(root, "h2", HTMLElement).textContent ?? key;
-    const scene = busScene(run, `${title}: riders leaving and boarding at a stop`);
+    const scene = busScene(
+      run,
+      `${title}: riders leaving and boarding at a stop`,
+    );
     mount(need(root, ".plan", HTMLElement), scene.svg);
     return {
       run,
@@ -120,7 +146,10 @@ function show(): void {
     s.riders.forEach((r, i) => apply(r, f.riders[i] ?? {}));
     const dwell = s.run.dwell;
     const upTo = Math.min(t, dwell);
-    s.clock.textContent = t >= dwell ? `Doors close at ${dwell.toFixed(1)} s` : `${upTo.toFixed(1)} s`;
+    s.clock.textContent =
+      t >= dwell
+        ? `Doors close at ${dwell.toFixed(1)} s`
+        : `${upTo.toFixed(1)} s`;
     s.clock.classList.toggle("done", t >= dwell);
     s.fill.style.width = `${(upTo / longest) * 100}%`;
     s.out.textContent = `${upTo.toFixed(1)} s`;
@@ -222,17 +251,21 @@ const endScrub = (): void => {
     resume();
   }
 };
-for (const type of ["change", "pointerup", "pointercancel"]) scrub.addEventListener(type, endScrub);
+for (const type of ["change", "pointerup", "pointercancel"])
+  scrub.addEventListener(type, endScrub);
 need(document, "#speed", HTMLButtonElement).addEventListener("click", (e) => {
   speed = speed === 3 ? 1 : speed === 1 ? 6 : 3;
-  if (e.currentTarget instanceof HTMLElement) e.currentTarget.textContent = `Speed: ${speed}×`;
+  if (e.currentTarget instanceof HTMLElement)
+    e.currentTarget.textContent = `Speed: ${speed}×`;
 });
 
 // Door channels, riders stepping through each channel, shown at 2× speed.
 function channels(): void {
   const scene = channelScene();
   mount(need(document, "#channels .plan", HTMLElement), scene.svg);
-  const riders = scene.riders.map((lane) => lane.map((r) => byId(String(r.attrs.id))));
+  const riders = scene.riders.map((lane) =>
+    lane.map((r) => byId(String(r.attrs.id))),
+  );
   const draw = (tc: number): void => {
     channelFrame(tc).forEach((lane, li) => {
       lane.forEach((attrs, j) => {
@@ -266,7 +299,9 @@ function restart(): void {
 }
 
 // Choosing a version draws it and plays it from its start.
-const choices = [...document.querySelectorAll<HTMLInputElement>('input[name="version"]')];
+const choices = [
+  ...document.querySelectorAll<HTMLInputElement>('input[name="version"]'),
+];
 const chosen = (): Version => {
   const value = choices.find((c) => c.checked)?.value ?? "";
   return isVersion(value) ? value : "conservative";

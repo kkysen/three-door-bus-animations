@@ -6,5 +6,9 @@ declare module "subset-font" {
     variationAxes?: Record<string, Axis>;
     noHinting?: boolean;
   }
-  export default function subsetFont(buffer: Uint8Array, text: string, options?: Options): Promise<Uint8Array>;
+  export default function subsetFont(
+    buffer: Uint8Array,
+    text: string,
+    options?: Options,
+  ): Promise<Uint8Array>;
 }

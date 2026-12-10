@@ -15,7 +15,15 @@ import {
   WALK_START,
   WALL,
 } from "./channels.ts";
-import { BEHIND, type Bus, type Door, doorsShutAt, driveAt, poseAt, type Run } from "./sim.ts";
+import {
+  BEHIND,
+  type Bus,
+  type Door,
+  doorsShutAt,
+  driveAt,
+  poseAt,
+  type Run,
+} from "./sim.ts";
 
 export const PX = 50; // SVG units per meter
 export const FONT = "Yaldevi, 'Segoe UI', system-ui, sans-serif";
@@ -59,14 +67,20 @@ export function text(parent: El, s: string, attrs: Attrs): El {
 }
 
 const escape = (s: string): string =>
-  s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+  s
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
 
 export function serialize(e: El): string {
   const attrs = Object.entries(e.attrs)
     .map(([k, v]) => ` ${k}="${escape(String(v))}"`)
     .join("");
   if (e.children.length === 0) return `<${e.tag}${attrs}/>`;
-  const inner = e.children.map((c) => (typeof c === "string" ? escape(c) : serialize(c))).join("");
+  const inner = e.children
+    .map((c) => (typeof c === "string" ? escape(c) : serialize(c)))
+    .join("");
   return `<${e.tag}${attrs}>${inner}</${e.tag}>`;
 }
 
@@ -78,10 +92,24 @@ export function person(parent: El, off: boolean, id: string): El {
   const p = el("g", { id }, parent);
   el(
     "ellipse",
-    { rx: m(0.14), ry: m(0.24), fill: off ? COLORS.alight : COLORS.board, stroke: "#ffffff", "stroke-width": 2.4 },
+    {
+      rx: m(0.14),
+      ry: m(0.24),
+      fill: off ? COLORS.alight : COLORS.board,
+      stroke: "#ffffff",
+      "stroke-width": 2.4,
+    },
     p,
   );
-  el("circle", { cx: m(0.02), r: m(0.09), fill: off ? COLORS.alightHead : COLORS.boardHead }, p);
+  el(
+    "circle",
+    {
+      cx: m(0.02),
+      r: m(0.09),
+      fill: off ? COLORS.alightHead : COLORS.boardHead,
+    },
+    p,
+  );
   return p;
 }
 
@@ -125,11 +153,46 @@ export function busScene(run: Run, label: string): BusScene {
 
   // Street, curb, sidewalk.
   const curbY = OY + W + 0.35;
-  el("rect", { x: 0, y: 0, width: m(VIEW_W), height: m(curbY), fill: COLORS.road }, svg);
-  el("rect", { x: 0, y: m(curbY), width: m(VIEW_W), height: m(VIEW_H), fill: COLORS.walk }, svg);
+  el(
+    "rect",
+    { x: 0, y: 0, width: m(VIEW_W), height: m(curbY), fill: COLORS.road },
+    svg,
+  );
+  el(
+    "rect",
+    {
+      x: 0,
+      y: m(curbY),
+      width: m(VIEW_W),
+      height: m(VIEW_H),
+      fill: COLORS.walk,
+    },
+    svg,
+  );
   // The curb: a band of stone 0.15 m wide, its street edge drawn darker.
-  el("rect", { x: 0, y: m(curbY), width: m(VIEW_W), height: m(0.15), fill: COLORS.curbTop }, svg);
-  el("line", { x1: 0, x2: m(VIEW_W), y1: m(curbY), y2: m(curbY), stroke: COLORS.curb, "stroke-width": 2 }, svg);
+  el(
+    "rect",
+    {
+      x: 0,
+      y: m(curbY),
+      width: m(VIEW_W),
+      height: m(0.15),
+      fill: COLORS.curbTop,
+    },
+    svg,
+  );
+  el(
+    "line",
+    {
+      x1: 0,
+      x2: m(VIEW_W),
+      y1: m(curbY),
+      y2: m(curbY),
+      stroke: COLORS.curb,
+      "stroke-width": 2,
+    },
+    svg,
+  );
   // Between the queues at the front door and the next one back, where no rider stands or walks however long they are,
   // and well clear of the stop's label, so the two stay apart however large the page sets them.
   text(svg, "Sidewalk", {
@@ -143,10 +206,21 @@ export function busScene(run: Run, label: string): BusScene {
   // The bus stop sign, seen from above: its pole at the curb, its blade facing oncoming traffic.
   el(
     "rect",
-    { x: m(SIGN_X - 0.04), y: m(curbY + 0.2), width: m(0.08), height: m(0.5), rx: 1.5, fill: COLORS.blue },
+    {
+      x: m(SIGN_X - 0.04),
+      y: m(curbY + 0.2),
+      width: m(0.08),
+      height: m(0.5),
+      rx: 1.5,
+      fill: COLORS.blue,
+    },
     svg,
   );
-  el("circle", { cx: m(SIGN_X), cy: m(curbY + 0.2), r: m(0.07), fill: COLORS.navy }, svg);
+  el(
+    "circle",
+    { cx: m(SIGN_X), cy: m(curbY + 0.2), r: m(0.07), fill: COLORS.navy },
+    svg,
+  );
   text(svg, "Bus stop", {
     x: m(SIGN_X),
     y: m(curbY + 0.85),
@@ -218,19 +292,43 @@ export function busScene(run: Run, label: string): BusScene {
     "font-weight": 600,
     fill: COLORS.navy,
   });
-  const world = el("g", { transform: `translate(${m(OX + L)} ${m(OY)}) scale(-1 1)` }, svg);
+  const world = el(
+    "g",
+    { transform: `translate(${m(OX + L)} ${m(OY)}) scale(-1 1)` },
+    svg,
+  );
   // The bus itself, moved as one when it pulls away.
   const g = el("g", { id: `${key}-bus` }, world);
   // Wheels, under the body.
   for (const ax of [bus.frontAxle, bus.rearAxle]) {
     for (const y of [-0.08, W - 0.22]) {
-      el("rect", { x: m(ax - 0.5), y: m(y), width: m(1.0), height: m(0.3), rx: 4, fill: COLORS.wheel }, g);
+      el(
+        "rect",
+        {
+          x: m(ax - 0.5),
+          y: m(y),
+          width: m(1.0),
+          height: m(0.3),
+          rx: 4,
+          fill: COLORS.wheel,
+        },
+        g,
+      );
     }
   }
   // Body, with the windshield at the front.
   el(
     "rect",
-    { x: 0, y: 0, width: m(L), height: m(W), rx: m(0.35), fill: COLORS.body, stroke: COLORS.navy, "stroke-width": 2.5 },
+    {
+      x: 0,
+      y: 0,
+      width: m(L),
+      height: m(W),
+      rx: m(0.35),
+      fill: COLORS.body,
+      stroke: COLORS.navy,
+      "stroke-width": 2.5,
+    },
     g,
   );
   el(
@@ -248,7 +346,15 @@ export function busScene(run: Run, label: string): BusScene {
     for (const y of [0.06, W - 0.46]) {
       el(
         "rect",
-        { x: m(ax - 0.55), y: m(y), width: m(1.1), height: m(0.4), rx: 6, fill: COLORS.seat, opacity: 0.6 },
+        {
+          x: m(ax - 0.55),
+          y: m(y),
+          width: m(1.1),
+          height: m(0.4),
+          rx: 6,
+          fill: COLORS.seat,
+          opacity: 0.6,
+        },
         g,
       );
     }
@@ -256,7 +362,15 @@ export function busScene(run: Run, label: string): BusScene {
   // Driver.
   el(
     "rect",
-    { x: m(0.55), y: m(0.2), width: m(0.6), height: m(0.6), rx: 4, fill: COLORS.navy, opacity: 0.85 },
+    {
+      x: m(0.55),
+      y: m(0.2),
+      width: m(0.6),
+      height: m(0.6),
+      rx: 4,
+      fill: COLORS.navy,
+      opacity: 0.85,
+    },
     g,
   );
   for (const z of bus.zones) {
@@ -281,14 +395,31 @@ export function busScene(run: Run, label: string): BusScene {
     const sh = s.side ? 0.36 : 0.4;
     el(
       "rect",
-      { x: m(s.x - sw / 2), y: m(s.y - sh / 2), width: m(sw), height: m(sh), rx: 3, fill: COLORS.seat },
+      {
+        x: m(s.x - sw / 2),
+        y: m(s.y - sh / 2),
+        width: m(sw),
+        height: m(sh),
+        rx: 3,
+        fill: COLORS.seat,
+      },
       g,
     );
   }
   // Doors: a gap in the curb-side wall, with each channel marked.
   const leaves: El[] = [];
   bus.doors.forEach((d, di) => {
-    el("rect", { x: m(d.x - d.w / 2), y: m(W - 0.06), width: m(d.w), height: m(0.12), fill: COLORS.walk }, g);
+    el(
+      "rect",
+      {
+        x: m(d.x - d.w / 2),
+        y: m(W - 0.06),
+        width: m(d.w),
+        height: m(0.12),
+        fill: COLORS.walk,
+      },
+      g,
+    );
     el(
       "rect",
       {
@@ -308,21 +439,32 @@ export function busScene(run: Run, label: string): BusScene {
       leaves.push(
         el(
           "rect",
-          { id: `${key}-leaf-${di}-${si}`, ...leaf(d, s, 0), y: m(W - 0.07), height: m(0.14), fill: COLORS.navy },
+          {
+            id: `${key}-leaf-${di}-${si}`,
+            ...leaf(d, s, 0),
+            y: m(W - 0.07),
+            height: m(0.14),
+            fill: COLORS.navy,
+          },
           g,
         ),
       );
     });
   });
   const layer = el("g", {}, world);
-  const riders = run.tracks.map((tr, i) => person(layer, tr.kind === "off", `${key}-r${i}`));
+  const riders = run.tracks.map((tr, i) =>
+    person(layer, tr.kind === "off", `${key}-r${i}`),
+  );
   return { svg, bus: g, ghost, leaves, riders, layer };
 }
 
 /** A door leaf from the side `s` of door `d`, `shut` of the way across its half of the opening, in SVG units. */
 function leaf(d: Door, s: number, shut: number): LeafState {
   const width = (d.w / 2) * shut;
-  return { x: m(s < 0 ? d.x - d.w / 2 : d.x + d.w / 2 - width), width: m(width) };
+  return {
+    x: m(s < 0 ? d.x - d.w / 2 : d.x + d.w / 2 - width),
+    width: m(width),
+  };
 }
 
 export interface LeafState {
@@ -357,7 +499,12 @@ export function busState(run: Run, t: number): BusState {
     leaves: run.bus.doors.flatMap((d) => [leaf(d, -1, shut), leaf(d, 1, shut)]),
     riders: run.tracks.map((_, i) => {
       const p = poseAt(run, i, t);
-      return { x: m(p.x), y: m(p.y), deg: (p.heading * 180) / Math.PI, opacity: p.opacity };
+      return {
+        x: m(p.x),
+        y: m(p.y),
+        deg: (p.heading * 180) / Math.PI,
+        opacity: p.opacity,
+      };
     }),
   };
 }
@@ -402,16 +549,54 @@ export function channelScene(): ChannelScene {
       "A single-channel door passes one rider at a time; a double-channel door passes two side by side, either both off or one off and one on",
   });
   // White under the titles, so they read on any page, a dark one too.
-  el("rect", { x: 0, y: 0, width: m(CH_W), height: m(INSIDE), fill: "#ffffff" }, svg);  el("rect", { x: 0, y: m(INSIDE), width: m(CH_W), height: m(WALL - INSIDE), fill: COLORS.body }, svg);
-  el("rect", { x: 0, y: m(WALL), width: m(CH_W), height: m(CH_H - WALL), fill: COLORS.walk }, svg);
+  el(
+    "rect",
+    { x: 0, y: 0, width: m(CH_W), height: m(INSIDE), fill: "#ffffff" },
+    svg,
+  );
+  el(
+    "rect",
+    {
+      x: 0,
+      y: m(INSIDE),
+      width: m(CH_W),
+      height: m(WALL - INSIDE),
+      fill: COLORS.body,
+    },
+    svg,
+  );
+  el(
+    "rect",
+    {
+      x: 0,
+      y: m(WALL),
+      width: m(CH_W),
+      height: m(CH_H - WALL),
+      fill: COLORS.walk,
+    },
+    svg,
+  );
   const label = (x: number, y: number, s: string, attrs: Attrs = {}): El =>
-    text(svg, s, { x: m(x), y: m(y), "text-anchor": "middle", "font-size": 15, fill: COLORS.fg, ...attrs });
+    text(svg, s, {
+      x: m(x),
+      y: m(y),
+      "text-anchor": "middle",
+      "font-size": 15,
+      fill: COLORS.fg,
+      ...attrs,
+    });
   // The bus's side wall, broken by each door.
   let from = 0;
   for (const d of DOORS) {
     el(
       "rect",
-      { x: m(from), y: m(WALL - 0.06), width: m(d.x - d.w / 2 - from), height: m(0.12), fill: COLORS.navy },
+      {
+        x: m(from),
+        y: m(WALL - 0.06),
+        width: m(d.x - d.w / 2 - from),
+        height: m(0.12),
+        fill: COLORS.navy,
+      },
       svg,
     );
     from = d.x + d.w / 2;
@@ -434,28 +619,65 @@ export function channelScene(): ChannelScene {
     // The opening, marked across the gap and labeled beside it.
     el(
       "rect",
-      { x: m(d.x - d.w / 2), y: m(WALL - 0.03), width: m(d.w), height: m(0.06), fill: COLORS.blue, opacity: 0.5 },
+      {
+        x: m(d.x - d.w / 2),
+        y: m(WALL - 0.03),
+        width: m(d.w),
+        height: m(0.06),
+        fill: COLORS.blue,
+        opacity: 0.5,
+      },
       svg,
     );
     for (const s of [-1, 1]) {
       el(
         "rect",
-        { x: m(d.x + (s * d.w) / 2 - 0.04), y: m(WALL - 0.14), width: m(0.08), height: m(0.28), fill: COLORS.navy },
+        {
+          x: m(d.x + (s * d.w) / 2 - 0.04),
+          y: m(WALL - 0.14),
+          width: m(0.08),
+          height: m(0.28),
+          fill: COLORS.navy,
+        },
         svg,
       );
     }
     // Set large for the figure's width, so they read even with it drawn across a phone.
-    label(d.x, 0.45, d.title, { "font-weight": 600, fill: COLORS.navy, "font-size": 20 });
+    label(d.x, 0.45, d.title, {
+      "font-weight": 600,
+      fill: COLORS.navy,
+      "font-size": 20,
+    });
     label(d.x, 0.88, d.width, { "font-size": 16, fill: COLORS.muted });
     label(d.x, CH_H - 0.55, d.rate[0], { "font-weight": 600, "font-size": 20 });
     label(d.x, CH_H - 0.15, d.rate[1], { "font-size": 16, fill: COLORS.muted });
   }
-  el("rect", { x: m(from), y: m(WALL - 0.06), width: m(CH_W - from), height: m(0.12), fill: COLORS.navy }, svg);
-  label(0.2, WALL - 0.2, "Bus", { "text-anchor": "start", "font-size": 16, fill: COLORS.muted });
-  label(0.2, WALL + 0.42, "Sidewalk", { "text-anchor": "start", "font-size": 16, fill: COLORS.muted });
+  el(
+    "rect",
+    {
+      x: m(from),
+      y: m(WALL - 0.06),
+      width: m(CH_W - from),
+      height: m(0.12),
+      fill: COLORS.navy,
+    },
+    svg,
+  );
+  label(0.2, WALL - 0.2, "Bus", {
+    "text-anchor": "start",
+    "font-size": 16,
+    fill: COLORS.muted,
+  });
+  label(0.2, WALL + 0.42, "Sidewalk", {
+    "text-anchor": "start",
+    "font-size": 16,
+    fill: COLORS.muted,
+  });
   const layer = el("g", {}, svg);
   const riders = LANES.map((lane, li) =>
-    Array.from({ length: POOL }, (_, j) => person(layer, !lane.inbound, `ch-${li}-${j}`)),
+    Array.from({ length: POOL }, (_, j) =>
+      person(layer, !lane.inbound, `ch-${li}-${j}`),
+    ),
   );
   return { svg, riders };
 }
@@ -466,7 +688,12 @@ export function channelState(t: number, cycling = false): RiderState[][] {
   return LANES.map((lane) =>
     Array.from({ length: POOL }, (_, j) => {
       const p = (cycling ? cyclingPose : channelPose)(lane, j, t);
-      return { x: m(lane.x), y: m(p.y), deg: lane.sign * 90, opacity: p.visible ? 1 : 0 };
+      return {
+        x: m(lane.x),
+        y: m(p.y),
+        deg: lane.sign * 90,
+        opacity: p.visible ? 1 : 0,
+      };
     }),
   );
 }

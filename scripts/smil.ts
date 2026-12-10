@@ -23,7 +23,11 @@ export type Series = number[][];
  * The samples to keep so that straight lines between them stay within `tol` of every sample dropped:
  * Ramer-Douglas-Peucker, measuring each value's error at the dropped sample's own time.
  */
-export function simplify(times: number[], series: Series, tol: number): number[] {
+export function simplify(
+  times: number[],
+  series: Series,
+  tol: number,
+): number[] {
   const n = times.length;
   if (n <= 2) return Array.from({ length: n }, (_, i) => i);
   const keep = new Uint8Array(n);
@@ -42,7 +46,10 @@ export function simplify(times: number[], series: Series, tol: number): number[]
       const f = ((times[k] as number) - ta) / (tb - ta);
       const vk = series[k] as number[];
       for (let d = 0; d < vk.length; d++) {
-        const err = Math.abs((vk[d] as number) - ((va[d] as number) + ((vb[d] as number) - (va[d] as number)) * f));
+        const err = Math.abs(
+          (vk[d] as number) -
+            ((va[d] as number) + ((vb[d] as number) - (va[d] as number)) * f),
+        );
         if (err > worst) {
           worst = err;
           at = k;
@@ -100,7 +107,9 @@ export interface Track {
 export function animate(parent: El, clock: Clock, track: Track): void {
   const first = track.series[0];
   if (first === undefined) return;
-  const still = track.series.every((v) => v.every((x, d) => Math.abs(x - (first[d] as number)) <= track.tol));
+  const still = track.series.every((v) =>
+    v.every((x, d) => Math.abs(x - (first[d] as number)) <= track.tol),
+  );
   if (still) return;
   const kept = simplify(clock.times, track.series, track.tol);
   const keyTimes: string[] = [];
@@ -108,7 +117,9 @@ export function animate(parent: El, clock: Clock, track: Track): void {
   const digits = track.digits ?? 1;
   for (const i of kept) {
     keyTimes.push(num((clock.times[i] as number) / clock.dur, 3));
-    values.push((track.series[i] as number[]).map((x) => num(x, digits)).join(" "));
+    values.push(
+      (track.series[i] as number[]).map((x) => num(x, digits)).join(" "),
+    );
   }
   if (keyTimes[keyTimes.length - 1] !== "1") {
     keyTimes.push("1");

@@ -38,12 +38,34 @@ const door = (
   inbound: boolean[],
   title: string,
   width: string,
-): ChannelDoor => ({ x, w, lanes, inbound, title, width, rate: rateLabel(inbound) });
+): ChannelDoor => ({
+  x,
+  w,
+  lanes,
+  inbound,
+  title,
+  width,
+  rate: rateLabel(inbound),
+});
 
 export const DOORS: ChannelDoor[] = [
   door(2.0, 0.9, [0], [false], "1 channel", "under 1 m wide"),
-  door(5.6, 1.3, [-0.32, 0.32], [false, false], "2 channels", "1 to 1.6 m wide"),
-  door(9.2, 1.3, [-0.32, 0.32], [false, true], "2 channels, both ways", "1 to 1.6 m wide"),
+  door(
+    5.6,
+    1.3,
+    [-0.32, 0.32],
+    [false, false],
+    "2 channels",
+    "1 to 1.6 m wide",
+  ),
+  door(
+    9.2,
+    1.3,
+    [-0.32, 0.32],
+    [false, true],
+    "2 channels, both ways",
+    "1 to 1.6 m wide",
+  ),
 ];
 
 export interface ChannelLane {
@@ -77,7 +99,11 @@ export interface ChannelPose {
  * queued `QUEUE_GAP` apart and shuffling forward until its turn at the door,
  * then walking on at `WALK` once through.
  */
-export function channelPose(lane: ChannelLane, j: number, t: number): ChannelPose {
+export function channelPose(
+  lane: ChannelLane,
+  j: number,
+  t: number,
+): ChannelPose {
   return riderPose(lane, firstShown(lane, t) + j, t);
 }
 
@@ -87,10 +113,17 @@ function firstShown(lane: ChannelLane, t: number): number {
 }
 
 /** Where a lane's `r`th rider is at `t`, the one due at the door at `r * ALIGHT`. */
-export function riderPose(lane: ChannelLane, r: number, t: number): ChannelPose {
+export function riderPose(
+  lane: ChannelLane,
+  r: number,
+  t: number,
+): ChannelPose {
   const tl = t - lane.lag;
   const due = r * ALIGHT;
-  const y = lane.doorY + lane.sign * (tl < due ? -(QUEUE_GAP * (due - tl)) / ALIGHT : WALK * (tl - due));
+  const y =
+    lane.doorY +
+    lane.sign *
+      (tl < due ? -(QUEUE_GAP * (due - tl)) / ALIGHT : WALK * (tl - due));
   return { y, visible: !(y < WALK_START || y > WALK_END) };
 }
 
@@ -98,7 +131,11 @@ export function riderPose(lane: ChannelLane, r: number, t: number): ChannelPose 
  * Where the `j`th of a lane's riders is at `t` when each of the `POOL` drawn stands for every `POOL`th rider,
  * so each moves without a jump while in sight, and a loop of `POOL * ALIGHT` repeats exactly.
  */
-export function cyclingPose(lane: ChannelLane, j: number, t: number): ChannelPose {
+export function cyclingPose(
+  lane: ChannelLane,
+  j: number,
+  t: number,
+): ChannelPose {
   const first = firstShown(lane, t);
   const r = first + ((((j - first) % POOL) + POOL) % POOL);
   return riderPose(lane, r, t);
@@ -112,5 +149,8 @@ function rateLabel(inbound: boolean[]): [string, string] {
   const on = inbound.filter((i) => i).length;
   const off = inbound.length - on;
   const n = (k: number): number => Math.round(k * PER_CHANNEL);
-  return [on > 0 && off > 0 ? `${n(off)} off + ${n(on)} on` : `${n(off + on)} riders`, "a minute"];
+  return [
+    on > 0 && off > 0 ? `${n(off)} off + ${n(on)} on` : `${n(off + on)} riders`,
+    "a minute",
+  ];
 }

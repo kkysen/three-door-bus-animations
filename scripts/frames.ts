@@ -19,7 +19,8 @@ export const CARD = { width: 540, height: 675 };
 /** The line under the card's title, saying what each version shows. */
 const SUBTITLE: Record<Version, string> = {
   conservative: "The same stop, 20 riders off and 20 on, shown at 3× speed.",
-  split: "The same stop, 20 riders off and 20 on, the busiest channel for getting off not the busiest for getting on, shown at 3× speed.",
+  split:
+    "The same stop, 20 riders off and 20 on, the busiest channel for getting off not the busiest for getting on, shown at 3× speed.",
 };
 
 export interface FrameOptions {
@@ -36,7 +37,8 @@ export interface FrameOptions {
 /** How long one loop of the bus stop SVG lasts, s: every animation in it loops over the same time, the first one's. */
 export function loopSeconds(svg: string): number {
   const at = svg.indexOf(' dur="');
-  const seconds = at < 0 ? Number.NaN : Number.parseFloat(svg.slice(at + ' dur="'.length));
+  const seconds =
+    at < 0 ? Number.NaN : Number.parseFloat(svg.slice(at + ' dur="'.length));
   if (!(seconds > 0)) throw new Error("the bus stop SVG has no animation");
   return seconds;
 }
@@ -67,7 +69,10 @@ ${svg}`;
 
   const browser = await chromium.launch({ channel: "chromium-headless-shell" });
   try {
-    const tab = await browser.newPage({ viewport: CARD, deviceScaleFactor: scale });
+    const tab = await browser.newPage({
+      viewport: CARD,
+      deviceScaleFactor: scale,
+    });
     await tab.goto(pathToFileURL(page).href);
     await tab.evaluate(() => document.fonts.ready);
     const frames = Math.round(seconds * fps);
@@ -88,9 +93,25 @@ ${svg}`;
 }
 
 /** Starts `ffmpeg` reading PNG frames at `fps` from its standard input, with `args` after the input. */
-export function ffmpegFromFrames(fps: number, args: string[]): Bun.Subprocess<"pipe", "inherit", "inherit"> {
+export function ffmpegFromFrames(
+  fps: number,
+  args: string[],
+): Bun.Subprocess<"pipe", "inherit", "inherit"> {
   return Bun.spawn(
-    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", String(fps), "-i", "-", ...args],
+    [
+      "ffmpeg",
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
+      "-f",
+      "image2pipe",
+      "-framerate",
+      String(fps),
+      "-i",
+      "-",
+      ...args,
+    ],
     { stdin: "pipe", stdout: "inherit", stderr: "inherit" },
   );
 }

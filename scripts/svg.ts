@@ -23,7 +23,17 @@ import {
   serialize,
   text,
 } from "../src/scene.ts";
-import { ALIGHT, BUSES, type BusKey, DT, endOf, type Run, simulate, VERSIONS, type Version } from "../src/sim.ts";
+import {
+  ALIGHT,
+  BUSES,
+  type BusKey,
+  DT,
+  endOf,
+  type Run,
+  simulate,
+  VERSIONS,
+  type Version,
+} from "../src/sim.ts";
 import { fontStyle } from "./font.ts";
 import { animate, type Clock, num, unwrap } from "./smil.ts";
 
@@ -97,7 +107,8 @@ export const CARD: Layout = {
 /** Sets the size of every one of a bus plan's own labels in `e`. */
 function sizePlanLabels(e: El, size: number): void {
   if (e.attrs.class === PLAN_LABEL) e.attrs["font-size"] = size;
-  for (const c of e.children) if (typeof c !== "string") sizePlanLabels(c, size);
+  for (const c of e.children)
+    if (typeof c !== "string") sizePlanLabels(c, size);
 }
 
 /** Every piece of text in `e`, to cut the font down to. */
@@ -111,7 +122,12 @@ function stripIds(e: El): void {
 }
 
 /** Splits a rider into a translated group around a rotated one, so each can be animated on its own. */
-function animateRider(rider: El, clock: Clock, states: RiderState[], still: RiderState): void {
+function animateRider(
+  rider: El,
+  clock: Clock,
+  states: RiderState[],
+  still: RiderState,
+): void {
   const inner = el("g", { transform: `rotate(${num(still.deg)})` });
   inner.children = rider.children;
   rider.children = [inner];
@@ -132,12 +148,27 @@ function animateRider(rider: El, clock: Clock, states: RiderState[], still: Ride
     tol: 2,
     digits: 0,
   });
-  animate(rider, clock, { tag: "animate", attributeName: "opacity", series: states.map((s) => [s.opacity]), tol: 0.03, digits: 2 });
+  animate(rider, clock, {
+    tag: "animate",
+    attributeName: "opacity",
+    series: states.map((s) => [s.opacity]),
+    tol: 0.03,
+    digits: 2,
+  });
 }
 
 /** One bus plan, animated over `times` (s of the simulation) and set to its still frame, `stillAt` s. */
-function busPlan(run: Run, simTimes: number[], clock: Clock, layout: Layout, stillAt: number): El {
-  const scene = busScene(run, `${run.bus.name}: riders leaving and boarding at a stop`);
+function busPlan(
+  run: Run,
+  simTimes: number[],
+  clock: Clock,
+  layout: Layout,
+  stillAt: number,
+): El {
+  const scene = busScene(
+    run,
+    `${run.bus.name}: riders leaving and boarding at a stop`,
+  );
   sizePlanLabels(scene.svg, layout.plan);
   const states = simTimes.map((t) => busState(run, t));
   const still = busState(run, stillAt);
@@ -150,7 +181,13 @@ function busPlan(run: Run, simTimes: number[], clock: Clock, layout: Layout, sti
     tol: 0.5,
   });
   scene.ghost.attrs.opacity = num(still.ghost, 2);
-  animate(scene.ghost, clock, { tag: "animate", attributeName: "opacity", series: states.map((s) => [s.ghost]), tol: 0.03, digits: 2 });
+  animate(scene.ghost, clock, {
+    tag: "animate",
+    attributeName: "opacity",
+    series: states.map((s) => [s.ghost]),
+    tol: 0.03,
+    digits: 2,
+  });
   scene.leaves.forEach((leaf, i) => {
     const at = still.leaves[i];
     if (at === undefined) return;
@@ -175,8 +212,16 @@ function busPlan(run: Run, simTimes: number[], clock: Clock, layout: Layout, sti
     }
     // A rider getting on rides in the bus's own group once aboard, so the bus carries them as it pulls away
     // and their animation need not repeat its every keyframe.
-    const own = (r: RiderState, s: { busX: number }): RiderState => ({ ...r, x: r.x - s.busX });
-    animateRider(rider, clock, track.map((r, k) => own(r, states[k] ?? still)), own(at, still));
+    const own = (r: RiderState, s: { busX: number }): RiderState => ({
+      ...r,
+      x: r.x - s.busX,
+    });
+    animateRider(
+      rider,
+      clock,
+      track.map((r, k) => own(r, states[k] ?? still)),
+      own(at, still),
+    );
     scene.layer.children = scene.layer.children.filter((c) => c !== rider);
     scene.bus.children.push(rider);
   });
@@ -191,9 +236,13 @@ function busPlan(run: Run, simTimes: number[], clock: Clock, layout: Layout, sti
  */
 function place(svg: El, x: number, y: number, clipId: string): El {
   const [, , width, height] = String(svg.attrs.viewBox).split(" ").map(Number);
-  if (width === undefined || height === undefined) throw new Error("a placed figure has no size");
+  if (width === undefined || height === undefined)
+    throw new Error("a placed figure has no size");
   stripIds(svg);
-  const g = el("g", { transform: `translate(${num(x)} ${num(y)})`, "clip-path": `url(#${clipId})` });
+  const g = el("g", {
+    transform: `translate(${num(x)} ${num(y)})`,
+    "clip-path": `url(#${clipId})`,
+  });
   const clip = el("clipPath", { id: clipId }, g);
   el("rect", { width: num(width), height: num(height) }, clip);
   g.children.push(...svg.children);
@@ -217,8 +266,19 @@ function root(width: number, height: number, label: string): El {
 }
 
 /** A title: the bus's name, then a detail in a lighter color. */
-function title(parent: El, x: number, y: number, name: string, detail: string, size: number): void {
-  const t = el("text", { x, y, "font-family": FONT, "font-size": size, fill: COLORS.fg }, parent);
+function title(
+  parent: El,
+  x: number,
+  y: number,
+  name: string,
+  detail: string,
+  size: number,
+): void {
+  const t = el(
+    "text",
+    { x, y, "font-family": FONT, "font-size": size, fill: COLORS.fg },
+    parent,
+  );
   el("tspan", { "font-weight": 600 }, t).children.push(name);
   el("tspan", { fill: COLORS.muted }, t).children.push(` · ${detail}`);
 }
@@ -231,8 +291,22 @@ function legend(parent: El, y: number, layout: Layout): void {
     [COLORS.alight, "Getting off"],
     [COLORS.board, "Getting on"],
   ] as const) {
-    el("circle", { cx: num(x + size * 0.4), cy: num(y - size / 3), r: num(size * 0.4), fill: color }, parent);
-    text(parent, label, { x: num(x + size * 1.2), y, "font-size": size, fill: COLORS.muted });
+    el(
+      "circle",
+      {
+        cx: num(x + size * 0.4),
+        cy: num(y - size / 3),
+        r: num(size * 0.4),
+        fill: color,
+      },
+      parent,
+    );
+    text(parent, label, {
+      x: num(x + size * 1.2),
+      y,
+      "font-size": size,
+      fill: COLORS.muted,
+    });
     x += layout.legendStep;
   }
 }
@@ -245,23 +319,36 @@ async function finish(svg: El): Promise<string> {
 }
 
 /** Each version's bus stop files' name, before the extension: the report's keeps the name it had alone. */
-export const BUS_STOP_NAME: Record<Version, string> = { conservative: "bus-stop", split: "bus-stop-split" };
+export const BUS_STOP_NAME: Record<Version, string> = {
+  conservative: "bus-stop",
+  split: "bus-stop-split",
+};
 
 /** What the bus stop SVG of each version says it shows. */
 const BUS_STOP_LABEL: Record<Version, string> = {
-  conservative: "A two-door and a three-door bus at the same stop of 20 riders off and 20 on",
+  conservative:
+    "A two-door and a three-door bus at the same stop of 20 riders off and 20 on",
   split:
     "A two-door and a three-door bus at the same stop of 20 riders off and 20 on, the busiest channel for getting off not the busiest for getting on",
 };
 
-export async function busStopSvg(version: Version, layout: Layout = FIGURE): Promise<string> {
-  const end = endOf(KEYS.map((k) => BUSES[k]), version);
+export async function busStopSvg(
+  version: Version,
+  layout: Layout = FIGURE,
+): Promise<string> {
+  const end = endOf(
+    KEYS.map((k) => BUSES[k]),
+    version,
+  );
   const runs = KEYS.map((k) => simulate(k, version, end));
   const longest = Math.max(...runs.map((r) => r.dwell));
   const stillAt = Math.min(...runs.map((r) => r.dwell)) + STILL_AFTER;
   const steps = Math.round(end / DT);
   const simTimes = Array.from({ length: steps + 1 }, (_, k) => k * DT);
-  const clock: Clock = { times: simTimes.map((t) => t / SPEED), dur: end / SPEED + PAUSE };
+  const clock: Clock = {
+    times: simTimes.map((t) => t / SPEED),
+    dur: end / SPEED + PAUSE,
+  };
 
   const W = BUS_VIEW.width;
   const H = BUS_VIEW.height;
@@ -278,8 +365,22 @@ export async function busStopSvg(version: Version, layout: Layout = FIGURE): Pro
 
   runs.forEach((run, i) => {
     const top = i * (TITLE + H + GAP);
-    title(svg, 0, top + layout.titleBaseline, run.bus.name, run.bus.detail, layout.title);
-    svg.children.push(place(busPlan(run, simTimes, clock, layout, stillAt), 0, top + TITLE, `plan-${run.key}`));
+    title(
+      svg,
+      0,
+      top + layout.titleBaseline,
+      run.bus.name,
+      run.bus.detail,
+      layout.title,
+    );
+    svg.children.push(
+      place(
+        busPlan(run, simTimes, clock, layout, stillAt),
+        0,
+        top + TITLE,
+        `plan-${run.key}`,
+      ),
+    );
   });
 
   // The timing bars: each bus's time at the stop, on one scale, ticked at the moment the faster bus leaves.
@@ -292,13 +393,28 @@ export async function busStopSvg(version: Version, layout: Layout = FIGURE): Pro
   const slowest = runs.find((r) => r.dwell === longest);
   runs.forEach((run, i) => {
     const y = barsTop + i * barRow;
-    text(svg, run.bus.doors.length === 2 ? "2 doors" : `${run.bus.doors.length} doors`, {
-      x: 0,
-      y: num(y + barText),
-      "font-size": layout.small,
-      fill: COLORS.fg,
-    });
-    el("rect", { x: num(x0), y, width: num(x1 - x0), height: 14, rx: 2, fill: COLORS.body }, svg);
+    text(
+      svg,
+      run.bus.doors.length === 2 ? "2 doors" : `${run.bus.doors.length} doors`,
+      {
+        x: 0,
+        y: num(y + barText),
+        "font-size": layout.small,
+        fill: COLORS.fg,
+      },
+    );
+    el(
+      "rect",
+      {
+        x: num(x0),
+        y,
+        width: num(x1 - x0),
+        height: 14,
+        rx: 2,
+        fill: COLORS.body,
+      },
+      svg,
+    );
     const fill = el(
       "rect",
       {
@@ -364,7 +480,18 @@ export async function busStopSvg(version: Version, layout: Layout = FIGURE): Pro
   const axisY = barsTop + 2 * barRow + 6;
   for (let s = 0; s <= longest; s += 10) {
     const x = x0 + scale(s);
-    el("line", { x1: num(x), x2: num(x), y1: axisY - 4, y2: axisY, stroke: COLORS.muted, "stroke-width": 1 }, svg);
+    el(
+      "line",
+      {
+        x1: num(x),
+        x2: num(x),
+        y1: axisY - 4,
+        y2: axisY,
+        stroke: COLORS.muted,
+        "stroke-width": 1,
+      },
+      svg,
+    );
     text(svg, s === 0 ? "0 s" : String(s), {
       x: num(x),
       y: axisY + 2 + layout.axis,
@@ -381,24 +508,38 @@ export async function doorChannelsSvg(): Promise<string> {
   const scene = channelScene();
   const period = POOL * ALIGHT;
   const samples = POOL * 40;
-  const simTimes = Array.from({ length: samples + 1 }, (_, k) => (k * period) / samples);
-  const clock: Clock = { times: simTimes.map((t) => t / CHANNEL_SPEED), dur: period / CHANNEL_SPEED };
+  const simTimes = Array.from(
+    { length: samples + 1 },
+    (_, k) => (k * period) / samples,
+  );
+  const clock: Clock = {
+    times: simTimes.map((t) => t / CHANNEL_SPEED),
+    dur: period / CHANNEL_SPEED,
+  };
   const states = simTimes.map((t) => channelState(t, true));
   const still = channelState(CHANNEL_STILL, true);
   scene.riders.forEach((lane, li) => {
     lane.forEach((rider, j) => {
       const at = still[li]?.[j];
       if (at === undefined) return;
-      animateRider(rider, clock, states.map((s) => s[li]?.[j] ?? at), at);
+      animateRider(
+        rider,
+        clock,
+        states.map((s) => s[li]?.[j] ?? at),
+        at,
+      );
     });
   });
   stripIds(scene.svg);
   const [, , w, h] = String(scene.svg.attrs.viewBox).split(" ").map(Number);
-  if (w === undefined || h === undefined) throw new Error("the channels figure has no size");
+  if (w === undefined || h === undefined)
+    throw new Error("the channels figure has no size");
   scene.svg.attrs.width = w;
   scene.svg.attrs.height = h;
   scene.svg.children.unshift(el("title", {}));
-  (scene.svg.children[0] as El).children.push(String(scene.svg.attrs["aria-label"]));
+  (scene.svg.children[0] as El).children.push(
+    String(scene.svg.attrs["aria-label"]),
+  );
   return finish(scene.svg);
 }
 
@@ -406,7 +547,9 @@ if (import.meta.main) {
   const outdir = process.argv[2] ?? "dist";
   await mkdir(outdir, { recursive: true });
   for (const [name, make] of [
-    ...VERSIONS.map((v) => [`${BUS_STOP_NAME[v]}.svg`, () => busStopSvg(v)] as const),
+    ...VERSIONS.map(
+      (v) => [`${BUS_STOP_NAME[v]}.svg`, () => busStopSvg(v)] as const,
+    ),
     ["door-channels.svg", doorChannelsSvg] as const,
   ]) {
     const svg = await make();

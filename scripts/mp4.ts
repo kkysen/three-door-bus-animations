@@ -40,5 +40,7 @@ for (const version of VERSIONS) {
   const code = await ffmpeg.exited;
   if (code !== 0) throw new Error(`ffmpeg exited with ${code}`);
   const size = (await Bun.file(out).size) / 1024 / 1024;
-  console.log(`${out}: ${frames} frames, ${CARD.width * SCALE} by ${CARD.height * SCALE}, ${size.toFixed(2)} MiB`);
+  console.log(
+    `${out}: ${frames} frames, ${CARD.width * SCALE} by ${CARD.height * SCALE}, ${size.toFixed(2)} MiB`,
+  );
 }
