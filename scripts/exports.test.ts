@@ -24,7 +24,8 @@ const SVGS = [
   { file: `${BUS_STOP_NAME.conservative}.svg`, still: 21.5 / SPEED },
   { file: `${BUS_STOP_NAME.split}.svg`, still: 18.0 / SPEED },
   // `svg.ts`: 0.6 s into the channels figure, at 2 times life.
-  { file: "door-channels.svg", still: 0.6 / 2 },
+  // Its still frame is known not to match the animation; see the test of it below.
+  { file: "door-channels.svg", still: 0.6 / 2, stillMismatch: true },
 ];
 
 let browser: Browser;
@@ -147,7 +148,7 @@ describe("index.html", () => {
   }, 30_000);
 });
 
-describe.each(SVGS)("$file", ({ file, still }) => {
+describe.each(SVGS)("$file", ({ file, still, stillMismatch }) => {
   const path = (): string => join(SVG_DIR, file);
 
   test("is well-formed SVG", async () => {
@@ -235,13 +236,9 @@ describe.each(SVGS)("$file", ({ file, still }) => {
     expect(offAtStill(m).length).toBeLessThanOrEqual(12);
   }, 30_000);
 
-  // Fails: the animation, seeked to the still moment, does not draw what the still frame does.
-  // In the bus stop SVGs, `smil.ts` rounds `keyTimes` to 0.001 of the loop, 21 ms of the bus stop's 20.75 s,
-  // more than its 17 ms between samples, so a rider turning at that moment is drawn tens of degrees off;
-  // rounded to 6 digits instead, both bus stop SVGs pass.
-  // In `door-channels.svg`, the still moment, 0.3 s, falls between two samples a rider jumps back
-  // to the start of its lane, which the animation draws as a slide between `keyTimes` 0.027 and 0.029.
-  test.failing(
+  // Fails for `door-channels.svg`: the still moment, 0.3 s, falls between two samples a rider jumps back
+  // to the start of its lane, which the animation draws as a slide between them.
+  (stillMismatch ? test.failing : test)(
     "its still frame is what the animation draws at that moment",
     async () => {
       expect(offAtStill(await measurements())).toEqual([]);

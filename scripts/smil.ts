@@ -116,7 +116,9 @@ export function animate(parent: El, clock: Clock, track: Track): void {
   const values: string[] = [];
   const digits = track.digits ?? 1;
   for (const i of kept) {
-    keyTimes.push(num((clock.times[i] as number) / clock.dur, 3));
+    // To a millionth of the loop: a thousandth is 21 ms of the bus stop's, longer than a sample,
+    // so a rider turning at the still moment was drawn tens of degrees off.
+    keyTimes.push(num((clock.times[i] as number) / clock.dur, 6));
     values.push(
       (track.series[i] as number[]).map((x) => num(x, digits)).join(" "),
     );
