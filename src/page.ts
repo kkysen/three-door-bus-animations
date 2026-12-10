@@ -10,14 +10,22 @@ import {
   serialize,
 } from "./scene.ts";
 import {
+  clampRiders,
+  DEFAULT_METHOD,
+  defaultScenarios,
+  isBusKey,
+  isFareMethod,
+  isVersion,
+} from "./settings.ts";
+import {
   BUSES,
+  capacityOf,
   endOf,
+  type Fare,
+  FARE_METHODS,
   type Run,
   type Scenario,
-  scenarioOf,
   simulate,
-  VERSIONS,
-  type Version,
 } from "./sim.ts";
 
 function need<T extends Element>(
@@ -80,9 +88,10 @@ interface Item {
   barLabel: HTMLElement;
   fill: HTMLElement;
   out: HTMLOutputElement;
+  /** Sets the bus's controls to its scenario. */
+  sync: () => void;
 }
 
-const isVersion = (v: string): v is Version => VERSIONS.some((w) => w === v);
 const busesHost = need(document, "#buses", HTMLElement);
 const barsHost = need(document, ".bars", HTMLElement);
 
@@ -112,11 +121,12 @@ function addBus(scenario: Scenario): Item {
   const detail = h("span", { className: "detail" });
   const clock = h("span", { className: "clock" }, "0.0 s");
   const plan = h("div", { className: "plan" });
+  const stage = h("div", { className: "stage" }, plan);
   const section = h(
     "section",
     { className: "bus" },
     h("header", {}, h("h2", {}, num, title, " ", detail), clock),
-    h("div", { className: "stage" }, plan),
+    stage,
   );
   const barLabel = h("span");
   const fill = h("div", { className: "fill" });
@@ -145,9 +155,141 @@ function addBus(scenario: Scenario): Item {
     barLabel,
     fill,
     out,
+    sync: () => {},
   };
+  stage.append(setupFor(item));
   items.push(item);
   return item;
+}
+
+/** A dropdown of `options`, each a value and its label. */
+function select(options: [string, string][]): HTMLSelectElement {
+  return h(
+    "select",
+    {},
+    ...options.map(([value, label]) => h("option", { value }, label)),
+  );
+}
+
+/** `control` under its label. */
+const field = (label: string, control: HTMLElement): HTMLLabelElement =>
+  h("label", { className: "field" }, h("span", {}, label), control);
+
+const FARES: [Fare["policy"], string][] = [
+  ["offboard", "Off-board"],
+  ["tap", "Tap at every door"],
+  ["front", "Front door"],
+];
+
+/** `item`'s controls, which change its scenario and redraw the page; sets `item.sync`. */
+function setupFor(item: Item): HTMLElement {
+  const bus = select(Object.entries(BUSES).map(([k, b]) => [k, b.name]));
+  const count = (): HTMLInputElement =>
+    h("input", { type: "number", min: "0", step: "1", inputMode: "numeric" });
+  const onBoard = count();
+  const off = count();
+  const on = count();
+  const holds = h("span", { className: "holds" });
+  const fare = select(FARES);
+  const method = select(
+    Object.entries(FARE_METHODS).map(([k, m]) => [k, m.label]),
+  );
+  method.value = DEFAULT_METHOD;
+  const crowd = select([
+    ["conservative", "Conservative"],
+    ["split", "Split"],
+  ]);
+  const methodField = field("Paid by", method);
+  const crowdField = field("Crowding", crowd);
+  const remove = h(
+    "button",
+    { type: "button", className: "secondary remove" },
+    "Remove",
+  );
+  const riders = h(
+    "fieldset",
+    { className: "riders" },
+    h("legend", {}, "Riders", holds),
+    field("Aboard", onBoard),
+    field("Off", off),
+    field("On", on),
+  );
+  const form = h(
+    "div",
+    { className: "setup" },
+    field("Bus", bus),
+    riders,
+    field("Fares", fare),
+    methodField,
+    crowdField,
+    remove,
+  );
+
+  item.sync = () => {
+    const s = item.scenario;
+    bus.value = s.bus;
+    onBoard.value = String(s.onBoard);
+    off.value = String(s.alighting);
+    on.value = String(s.boarding);
+    const capacity = capacityOf(s.bus);
+    for (const input of [onBoard, off, on]) input.max = String(capacity);
+    holds.textContent = `holds ${capacity}`;
+    fare.value = s.fare.policy;
+    if (s.fare.policy === "front") method.value = s.fare.method;
+    crowd.value = s.version;
+    // The crowding versions come from Exhibit 6-49, which the front door policy does not use.
+    methodField.hidden = s.fare.policy !== "front";
+    crowdField.hidden = s.fare.policy === "front";
+    remove.disabled = items.length < 2;
+  };
+
+  /** The scenario the controls show, `changed` the one just set, kept within the bus. */
+  const read = (changed: EventTarget | null): Scenario => {
+    const prev = item.scenario;
+    const n = (input: HTMLInputElement, was: number): number =>
+      input.value === "" || !Number.isFinite(Number(input.value))
+        ? was
+        : Number(input.value);
+    const policy = fare.value;
+    const m = isFareMethod(method.value) ? method.value : DEFAULT_METHOD;
+    const next: Scenario = {
+      bus: isBusKey(bus.value) ? bus.value : prev.bus,
+      onBoard: n(onBoard, prev.onBoard),
+      alighting: n(off, prev.alighting),
+      boarding: n(on, prev.boarding),
+      version: isVersion(crowd.value) ? crowd.value : prev.version,
+      fare:
+        policy === "front"
+          ? { policy, method: m }
+          : policy === "tap"
+            ? { policy }
+            : { policy: "offboard" },
+    };
+    // More riders getting off than are on board means more on board, rather than fewer getting off.
+    if (changed === off && next.alighting > next.onBoard)
+      next.onBoard = next.alighting;
+    return clampRiders(next);
+  };
+
+  form.addEventListener("change", (e) => {
+    item.scenario = read(e.target);
+    changed();
+  });
+  remove.addEventListener("click", () => {
+    if (items.length < 2) return;
+    items.splice(items.indexOf(item), 1);
+    item.section.remove();
+    item.bar.remove();
+    changed();
+  });
+  return form;
+}
+
+/** Redraws the page after its buses or their settings change, and plays the stop from its start. */
+function changed(): void {
+  drawAll();
+  for (const item of items) item.sync();
+  restart();
 }
 
 /** Draws `item`'s run anew, its ids prefixed with its uid. */
@@ -209,18 +351,6 @@ function drawAll(): void {
     });
   scrub.max = String(END);
   t = Math.min(t, END);
-}
-
-/** Draws the page's buses in `version`, the default two until buses are configurable. */
-function drawVersion(version: Version): void {
-  if (items.length === 0)
-    for (const bus of ["xd40", "urbino"] as const)
-      addBus(scenarioOf(bus, version));
-  for (const item of items) item.scenario = { ...item.scenario, version };
-  drawAll();
-  for (const note of document.querySelectorAll<HTMLElement>("[data-version]")) {
-    note.hidden = note.dataset.version !== version;
-  }
 }
 
 let speed = 3;
@@ -401,22 +531,14 @@ function restart(): void {
   }
 }
 
-// Choosing a version draws it and plays it from its start.
-const choices = [
-  ...document.querySelectorAll<HTMLInputElement>('input[name="version"]'),
-];
-const chosen = (): Version => {
-  const value = choices.find((c) => c.checked)?.value ?? "";
-  return isVersion(value) ? value : "conservative";
-};
-for (const choice of choices) {
-  choice.addEventListener("change", () => {
-    drawVersion(chosen());
-    restart();
-  });
-}
+// Adding a bus copies the last one's settings.
+need(document, "#add", HTMLButtonElement).addEventListener("click", () => {
+  const last = items.at(-1);
+  if (last === undefined) return;
+  addBus({ ...last.scenario });
+  changed();
+});
 
 channels();
-// The version checked, which a browser may keep from before a reload.
-drawVersion(chosen());
-restart();
+for (const scenario of defaultScenarios()) addBus(scenario);
+changed();

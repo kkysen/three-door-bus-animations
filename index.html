@@ -166,68 +166,6 @@
         outline: 3px solid var(--alight);
         outline-offset: 2px;
       }
-      /* The version switch: its label, then two options side by side, the chosen one filled, each a target big enough to tap.
-         The floated legend lays out as a flex item beside the options. */
-      .version {
-        border: 0;
-        margin: 0;
-        padding: 0;
-        min-width: 0;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px 12px;
-      }
-      .version legend {
-        float: left;
-        padding: 0;
-        font-weight: 600;
-      }
-      .version .options {
-        display: inline-flex;
-        border: 1px solid var(--blue);
-        border-radius: 4px;
-        overflow: hidden;
-      }
-      .version label {
-        position: relative;
-        cursor: pointer;
-      }
-      .version input {
-        position: absolute;
-        inset: 0;
-        margin: 0;
-        opacity: 0;
-        cursor: pointer;
-      }
-      .version label span {
-        display: block;
-        padding: 6px 12px;
-        font-weight: 600;
-        color: var(--blue);
-        background: var(--bg);
-      }
-      .version label + label span {
-        border-left: 1px solid var(--blue);
-      }
-      .version input:checked + span {
-        background: var(--blue);
-        color: #fff;
-      }
-      .version input:focus-visible + span {
-        outline: 3px solid var(--alight);
-        outline-offset: -3px;
-      }
-      .version p {
-        flex-basis: 100%;
-        margin: 0;
-        color: var(--muted);
-        max-width: 65ch;
-        line-height: 1.5;
-      }
-      .version p[hidden] {
-        display: none;
-      }
       .legend {
         display: flex;
         gap: 16px;
@@ -287,6 +225,97 @@
       }
       .clock.done {
         color: var(--blue);
+      }
+      /* Each bus's drawing with its controls: beside it on a wide screen, under it on a narrow one. */
+      .stage {
+        display: grid;
+        gap: 12px;
+      }
+      .setup {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px 12px;
+        align-content: start;
+        font-size: 0.9rem;
+      }
+      .setup > .field:first-child,
+      .setup .riders,
+      .setup .remove {
+        grid-column: 1 / -1;
+      }
+      @media (min-width: 760px) {
+        .stage {
+          grid-template-columns: minmax(0, 1fr) 11.5rem;
+          align-items: start;
+        }
+        .setup {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      .field {
+        display: grid;
+        gap: 2px;
+        min-width: 0;
+      }
+      .field[hidden] {
+        display: none;
+      }
+      .field > span,
+      .riders legend {
+        color: var(--muted);
+      }
+      .setup select,
+      .setup input {
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        font: inherit;
+        color: var(--fg);
+        background: var(--bg);
+        border: 1px solid var(--seat);
+        border-radius: 4px;
+        padding: 4px 6px;
+      }
+      .setup select:focus-visible,
+      .setup input:focus-visible {
+        outline: 3px solid var(--alight);
+        outline-offset: 1px;
+      }
+      /* The riders' three counts side by side, under a label with the bus's capacity. */
+      .riders {
+        border: 0;
+        margin: 0;
+        padding: 0;
+        min-width: 0;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+      }
+      .riders legend {
+        float: left;
+        grid-column: 1 / -1;
+        display: flex;
+        justify-content: space-between;
+        padding: 0;
+      }
+      .riders .field > span {
+        font-size: 0.8rem;
+      }
+      .holds {
+        font-size: 0.8rem;
+      }
+      .setup .remove {
+        justify-self: start;
+        padding: 3px 12px;
+        font-size: 0.85rem;
+      }
+      .setup .remove:disabled {
+        border-color: var(--seat);
+        color: var(--muted);
+        cursor: default;
+      }
+      .more {
+        margin-top: -8px;
       }
       .plan {
         overflow-x: auto;
@@ -414,40 +443,10 @@
       <div>
         <h1>Three Doors Open: A Busy Stop</h1>
         <ul class="lede">
-          <li>20 riders on</li>
-          <li>20 riders off</li>
-          <li>All-door boarding</li>
-          <li>Off-board payment</li>
           <li>TCQSM's rates are used per channel</li>
           <li>Crowds are distributed by TCQSM's shares</li>
         </ul>
       </div>
-
-      <fieldset class="version">
-        <legend>Where riders crowd</legend>
-        <div class="options">
-          <label
-            ><input
-              type="radio"
-              name="version"
-              value="conservative"
-              checked
-            /><span>Conservative</span></label
-          >
-          <label
-            ><input type="radio" name="version" value="split" /><span
-              >Split</span
-            ></label
-          >
-        </div>
-        <p data-version="conservative">
-          The same channel is busiest both ways, which the TCQSM calls
-          conservative.
-        </p>
-        <p data-version="split" hidden>
-          Riders getting off and getting on crowd different channels.
-        </p>
-      </fieldset>
 
       <div class="controls">
         <button
@@ -481,7 +480,8 @@
         <button id="speed" type="button" class="secondary">3× speed</button>
         <div class="legend">
           <span><i style="background: var(--alight)"></i>Getting off</span
-          ><span><i style="background: var(--board)"></i>Getting on</span>
+          ><span><i style="background: var(--board)"></i>Getting on</span
+          ><span><i style="background: var(--muted)"></i>Staying on</span>
         </div>
       </div>
 
@@ -502,6 +502,9 @@
       </div>
 
       <div class="buses" id="buses"></div>
+      <div class="more">
+        <button id="add" type="button" class="secondary">Add a bus</button>
+      </div>
 
       <div class="notes">
         <p>
