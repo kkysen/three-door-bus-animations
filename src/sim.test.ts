@@ -4,8 +4,11 @@
 import { describe, expect, test } from "bun:test";
 import { BUS_VIEW, PX } from "./scene.ts";
 import {
-  ALIGHT,
-  ALIGHT_FRONT,
+  alightTime,
+  capacityOf,
+  STANDEE,
+  standees,
+  standeeSeconds,
   BEHIND,
   BOARD,
   BUSES,
@@ -111,7 +114,7 @@ function channels(r: Run): Channel[] {
       out.push({
         door: di,
         channel: c,
-        alight: d.front ? ALIGHT_FRONT : ALIGHT,
+        alight: alightTime(r.scenario, d),
         off: take(load.off),
         on: [],
       });
@@ -121,7 +124,9 @@ function channels(r: Run): Channel[] {
     const load = loads[ch.door]?.[ch.channel];
     ch.on = take(load?.on ?? 0);
   }
-  expect(next).toBe(r.tracks.length);
+  const stays = r.tracks.slice(next);
+  expect(stays.every((t) => t.kind === "stay")).toBe(true);
+  expect(stays.length).toBe(r.scenario.onBoard - r.scenario.alighting);
   return out;
 }
 
@@ -191,6 +196,7 @@ describe("loads", () => {
         for (const boarding of [0, 1, 7, 20, 33, 60]) {
           const all = loadsOf({
             bus: key,
+            onBoard: alighting,
             alighting,
             boarding,
             version,
@@ -236,6 +242,7 @@ describe("loads", () => {
           ] as const) {
             const all = loadsOf({
               bus: key,
+              onBoard: alighting,
               alighting,
               boarding,
               version,
@@ -289,6 +296,7 @@ describe("loads", () => {
       ] as const) {
         const s: Scenario = {
           bus: key,
+          onBoard: alighting,
           alighting,
           boarding,
           version,
@@ -372,6 +380,7 @@ describe("two-way flow", () => {
     // The `xd40` at 8 off and 4 on: front 2 and 2, rear 6 and 2 (2 of 8 is exactly 25%).
     const at = {
       bus: "xd40",
+      onBoard: 8,
       alighting: 8,
       boarding: 4,
       version: "conservative",
@@ -686,7 +695,14 @@ describe("fare policies", () => {
     boarding: number,
     fare: Fare,
     version: Version = "conservative",
-  ): Scenario => ({ bus, alighting, boarding, version, fare });
+  ): Scenario => ({
+    bus,
+    onBoard: alighting,
+    alighting,
+    boarding,
+    version,
+    fare,
+  });
 
   test("Exhibit 6-4's boarding times", () => {
     expect(
@@ -749,15 +765,30 @@ describe("fare policies", () => {
   test.each(FARE_CASES)(
     "$key $name: dwell is the slowest channel's time, and its last rider finishes then",
     ({ key, fare }) => {
-      const bt = boardTime(fare);
       for (const alighting of SIM_OFF) {
         for (const boarding of SIM_ON) {
           const s = at(key, alighting, boarding, fare);
           const r = simulate(s, endOf([s]));
+          const bt = boardTime(fare) + standeeSeconds(s);
           expect(r.tracks.length).toBe(alighting + boarding);
           let finish = 0;
           for (const ch of channels(r)) {
-            const f = twoWayFactor({ off: ch.off.length, on: ch.on.length });
+            const counted = twoWayFactor({
+              off: ch.off.length,
+              on: ch.on.length,
+            });
+            // Under `front`, the front door's alighting channel takes `TWO_WAY` when neither factor agrees with its final counts,
+            // which shows in when the rider after its first rider off starts: one rider's time, with the factor, after the doors open.
+            const probe =
+              ch.off.length > 1 ? ch.off[1]?.start : ch.on[0]?.start;
+            const f =
+              fare.policy === "front" &&
+              ch.door === 0 &&
+              ch.off.length > 0 &&
+              probe !== undefined &&
+              Math.abs(probe - ch.alight * TWO_WAY) < 1e-9
+                ? TWO_WAY
+                : counted;
             const offEnd = ch.off.length * ch.alight * f;
             ch.off.forEach((tr, k) => {
               expect(tr.start).toBeCloseTo(k * ch.alight * f, 9);
@@ -854,4 +885,144 @@ describe("fare policies", () => {
     expect(ch[1]?.on[1]?.start).toBeCloseTo(11.4, 9);
     expect(r.dwell).toBeCloseTo(18, 9);
   });
+});
+
+describe("riders on board", () => {
+  const POLICIES: Fare[] = [
+    { policy: "offboard" },
+    { policy: "tap" },
+    { policy: "front", method: "ticket" },
+  ];
+  const ride = (
+    bus: BusKey,
+    onBoard: number,
+    alighting: number,
+    boarding: number,
+    fare: Fare,
+    version: Version = "conservative",
+  ): Scenario => ({ bus, onBoard, alighting, boarding, version, fare });
+
+  test("each bus's capacity is its seats and standing spots", () => {
+    expect(BUSES.xd40.seats.length).toBe(40);
+    expect(capacityOf("xd40")).toBe(59);
+    expect(BUSES.urbino.seats.length).toBe(26);
+    expect(capacityOf("urbino")).toBe(44);
+  });
+
+  test("fewer on board than get off, or more than fit, throws", () => {
+    const fare: Fare = { policy: "offboard" };
+    const few = ride("xd40", 5, 6, 0, fare);
+    expect(() => dwellOf(few)).toThrow(/fewer than the 6 getting off/);
+    expect(() => simulate(few, 10)).toThrow(/fewer than the 6 getting off/);
+    // Too many as the bus arrives, and too many as it leaves.
+    expect(() => dwellOf(ride("xd40", 60, 0, 0, fare))).toThrow(
+      /capacity of 59/,
+    );
+    const after = ride("urbino", 40, 0, 5, fare);
+    expect(() => dwellOf(after)).toThrow(/capacity of 44/);
+    expect(() => simulate(after, 10)).toThrow(/capacity of 44/);
+  });
+
+  test("the standee surcharge applies exactly when anyone stands", () => {
+    const fare: Fare = { policy: "offboard" };
+    // The `xd40` has 40 seats: 40 aboard sit, 41 do not, whether on arriving or on leaving.
+    expect(standees(ride("xd40", 40, 20, 20, fare))).toBe(false);
+    expect(standees(ride("xd40", 41, 20, 20, fare))).toBe(true);
+    expect(standees(ride("xd40", 30, 20, 30, fare))).toBe(false);
+    expect(standees(ride("xd40", 30, 20, 31, fare))).toBe(true);
+    // 40 aboard, 20 off and 20 on, nobody stands: the defaults' 56.7 s, the rear channel's (15 * 1.75 + 12 * 1.75) * 1.2.
+    expect(dwellOf(ride("xd40", 40, 20, 20, fare))).toBeCloseTo(56.7, 9);
+    // 41 aboard, so one stands: 0.5 s more per rider, before the two-way factor.
+    // Rear (15 off, 12 on): (15 * (1.75 + 0.5) + 12 * (1.75 + 0.5)) * 1.2 = 60.75 * 1.2 = 72.9 s;
+    // front (5 off, 8 on): (5 * (2.5 + 0.5) + 8 * (1.75 + 0.5)) * 1.2 = 33 * 1.2 = 39.6 s.
+    expect(dwellOf(ride("xd40", 41, 20, 20, fare))).toBeCloseTo(72.9, 9);
+    expect(STANDEE).toBe(0.5);
+  });
+
+  // For each bus and policy: nobody staying, the seats just full, one standing, and the bus full after the stop.
+  const CROWDS = KEYS.flatMap((bus) =>
+    POLICIES.flatMap((fare) => {
+      const alighting = 10;
+      const boarding = 15;
+      const seats = BUSES[bus].seats.length;
+      const full = capacityOf(bus) - boarding + alighting;
+      return [alighting, seats, seats + 1, full].map((onBoard) => ({
+        name: `${bus} ${fare.policy} ${onBoard} aboard`,
+        s: ride(bus, onBoard, alighting, boarding, fare),
+      }));
+    }),
+  ).concat([
+    {
+      // Many boarders at one door, more than the places free as the first of them boards.
+      name: "urbino front, 40 boarding at the front door",
+      s: ride("urbino", 20, 20, 40, { policy: "front", method: "ticket" }),
+    },
+    {
+      name: "xd40 offboard split, full on arriving",
+      s: ride("xd40", 59, 30, 30, { policy: "offboard" }, "split"),
+    },
+  ]);
+
+  test.each(CROWDS)(
+    "$name: riders who stay never move, and riders on find their own places",
+    ({ s }) => {
+      const r = simulate(s, endOf([s]));
+      expect(r.tracks.length).toBe(s.onBoard + s.boarding);
+      const stays = r.tracks.filter((t) => t.kind === "stay");
+      expect(stays.length).toBe(s.onBoard - s.alighting);
+      for (const tr of stays) {
+        for (let i = 0; i < tr.x.length; i++) {
+          expect(tr.x[i]).toBe(tr.x[0] as number);
+          expect(tr.y[i]).toBe(tr.y[0] as number);
+          expect(tr.opacity[i]).toBe(1);
+        }
+        expect(tr.x[0] as number).toBeGreaterThan(0);
+        expect(tr.x[0] as number).toBeLessThan(r.bus.length);
+        expect(tr.y[0] as number).toBeGreaterThan(0);
+        expect(tr.y[0] as number).toBeLessThan(r.bus.width);
+      }
+      const i = frameAt(r.dwell);
+      const last = frameAt(r.end);
+      const ons = r.tracks.filter((t) => t.kind === "on");
+      for (const tr of ons) {
+        // Inside when the doors close.
+        expect(tr.x[i] as number).toBeGreaterThan(0);
+        expect(tr.x[i] as number).toBeLessThan(r.bus.length);
+        expect(tr.y[i] as number).toBeGreaterThan(0);
+        expect(tr.y[i] as number).toBeLessThan(r.bus.width - 0.25);
+      }
+      // At the end, everyone aboard has a place of their own.
+      // The closest two places are 0.4 m apart: the `xd40`'s last standing spot and the rear bench's middle seat.
+      const places = [...stays, ...ons].map((tr) => ({
+        x: tr.x[last] as number,
+        y: tr.y[last] as number,
+      }));
+      places.forEach((p, a) => {
+        for (const q of places.slice(a + 1))
+          expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThan(0.35);
+      });
+      // Nobody sits beyond a rider who stays in a row, so nobody getting off or on walks through one:
+      // riders getting off where they start, and riders getting on where they end.
+      const aisle = r.bus.width / 2;
+      const others = [
+        ...r.tracks
+          .filter((t) => t.kind === "off")
+          .map((t) => ({ x: t.x[0] as number, y: t.y[0] as number })),
+        ...ons.map((t) => ({ x: t.x[last] as number, y: t.y[last] as number })),
+      ];
+      for (const st of stays) {
+        const sx = st.x[0] as number;
+        const sy = (st.y[0] as number) - aisle;
+        for (const o of others) {
+          const oy = o.y - aisle;
+          const beyond =
+            Math.abs(o.x - sx) < 0.05 &&
+            sy * oy >= 0 &&
+            Math.abs(sy) < Math.abs(oy);
+          expect(beyond).toBe(false);
+        }
+      }
+      expect(r.dwell).toBeCloseTo(dwellOf(s), 9);
+    },
+  );
 });

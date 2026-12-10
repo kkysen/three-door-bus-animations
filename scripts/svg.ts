@@ -206,7 +206,7 @@ function busPlan(
     const at = still.riders[i];
     if (at === undefined) return;
     const track = states.map((s) => s.riders[i] ?? at);
-    if (run.tracks[i]?.kind !== "on") {
+    if (run.tracks[i]?.kind === "off") {
       animateRider(rider, clock, track, at);
       return;
     }

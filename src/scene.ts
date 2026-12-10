@@ -19,6 +19,7 @@ import {
   BEHIND,
   type Bus,
   type Door,
+  type RiderKind,
   doorsShutAt,
   driveAt,
   poseAt,
@@ -88,14 +89,21 @@ export function serialize(e: El): string {
 export const m = (v: number): number => +(v * PX).toFixed(2);
 
 /** A rider seen from above, facing +x: shoulders and head, about 0.5 m across. */
-export function person(parent: El, off: boolean, id: string): El {
+export function person(parent: El, kind: RiderKind, id: string): El {
+  // Riders getting off in orange, getting on in blue, and staying aboard in gray.
+  const [body, head] =
+    kind === "off"
+      ? [COLORS.alight, COLORS.alightHead]
+      : kind === "on"
+        ? [COLORS.board, COLORS.boardHead]
+        : [COLORS.muted, COLORS.fg];
   const p = el("g", { id }, parent);
   el(
     "ellipse",
     {
       rx: m(0.14),
       ry: m(0.24),
-      fill: off ? COLORS.alight : COLORS.board,
+      fill: body,
       stroke: "#ffffff",
       "stroke-width": 2.4,
     },
@@ -106,7 +114,7 @@ export function person(parent: El, off: boolean, id: string): El {
     {
       cx: m(0.02),
       r: m(0.09),
-      fill: off ? COLORS.alightHead : COLORS.boardHead,
+      fill: head,
     },
     p,
   );
@@ -453,7 +461,7 @@ export function busScene(run: Run, label: string): BusScene {
   });
   const layer = el("g", {}, world);
   const riders = run.tracks.map((tr, i) =>
-    person(layer, tr.kind === "off", `${key}-r${i}`),
+    person(layer, tr.kind, `${key}-r${i}`),
   );
   return { svg, bus: g, ghost, leaves, riders, layer };
 }
@@ -676,7 +684,7 @@ export function channelScene(): ChannelScene {
   const layer = el("g", {}, svg);
   const riders = LANES.map((lane, li) =>
     Array.from({ length: POOL }, (_, j) =>
-      person(layer, !lane.inbound, `ch-${li}-${j}`),
+      person(layer, lane.inbound ? "on" : "off", `ch-${li}-${j}`),
     ),
   );
   return { svg, riders };
