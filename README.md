@@ -33,9 +33,14 @@ None of them is committed.
 ```sh
 bun install
 bun run typecheck
+bun run fmt:check
+bun run lint
 bun run build && bun run shots dist/index.html .scratch/shots 1 4 8
 ```
 
+`bun run fmt` formats the sources with `bun fmt`, and `bun run fmt:check` only checks them.
+`bun run lint` runs `oxlint` on `src` and `scripts`.
+The workflow runs all three checks before it builds.
 `bun run shots` screenshots the built page on a desktop and a phone,
 the given numbers of seconds after it loads.
 The SVGs and the video set their text in Yaldevi,
