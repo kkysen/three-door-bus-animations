@@ -205,7 +205,7 @@ describe("the bus stop page's buses", () => {
     const { page, errors } = await stopPage();
     try {
       const first = page.locator(".bus").nth(0);
-      await first.getByLabel("Fares").selectOption("front");
+      await first.getByLabel("Fares", { exact: true }).selectOption("front");
       const front: Scenario = {
         ...XD40,
         fare: { policy: "front", method: "smartCard" },
@@ -264,7 +264,11 @@ describe("the bus stop page's buses", () => {
       await page.waitForTimeout(300);
       await pause.click();
       expect(await pause.getAttribute("data-playing")).toBe("false");
-      await page.locator(".bus").nth(0).getByLabel("Fares").selectOption("tap");
+      await page
+        .locator(".bus")
+        .nth(0)
+        .getByLabel("Fares", { exact: true })
+        .selectOption("tap");
       expect(await pause.getAttribute("data-playing")).toBe("false");
       expect(await time()).toBe("0");
       await page.waitForTimeout(300);
@@ -316,9 +320,14 @@ describe("the bus stop page's buses", () => {
       expect(await third.getByLabel("Paid by").inputValue()).toBe(
         "exactChange",
       );
-      expect(await third.getByLabel("Busiest channel").isHidden()).toBe(true);
       expect(
-        await buses.nth(1).getByLabel("Busiest channel").inputValue(),
+        await third.getByLabel("Busiest channel", { exact: true }).isHidden(),
+      ).toBe(true);
+      expect(
+        await buses
+          .nth(1)
+          .getByLabel("Busiest channel", { exact: true })
+          .inputValue(),
       ).toBe("conservative");
       expect(await dwellsShown(page)).toEqual(expected.map(shown));
       expect(errors).toEqual([]);
@@ -331,6 +340,45 @@ describe("the bus stop page's buses", () => {
     const { page, errors } = await stopPage("?b=bendy.x.999.-3.free.q");
     try {
       expect(await dwellsShown(page)).toEqual([shown(XD40)]);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("each info button opens and closes its panel, by click and by Escape", async () => {
+    const { page, errors } = await stopPage();
+    try {
+      const bus = page.locator(".bus").nth(0);
+      for (const name of ["About Fares", "About Busiest channel"]) {
+        const button = bus.getByRole("button", { name, exact: true });
+        const panel = page.locator(
+          `#${await button.getAttribute("aria-controls")}`,
+        );
+        expect(await panel.isHidden()).toBe(true);
+        await button.click();
+        expect(await button.getAttribute("aria-expanded")).toBe("true");
+        expect(await panel.isVisible()).toBe(true);
+        expect(
+          await panel
+            .locator(
+              'a[href^="https://www.nationalacademies.org/read/29449/chapter/7#"]',
+            )
+            .count(),
+        ).toBe(1);
+        await button.click();
+        expect(await button.getAttribute("aria-expanded")).toBe("false");
+        expect(await panel.isHidden()).toBe(true);
+        await button.press("Enter");
+        expect(await panel.isVisible()).toBe(true);
+        await page.keyboard.press("Escape");
+        expect(await panel.isHidden()).toBe(true);
+        expect(await button.evaluate((b) => b === document.activeElement)).toBe(
+          true,
+        );
+      }
+      // Opening a panel is not a setting: the dwell stays put.
+      expect(await dwellsShown(page)).toEqual([shown(XD40), shown(URBINO)]);
       expect(errors).toEqual([]);
     } finally {
       await page.close();

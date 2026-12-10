@@ -219,6 +219,7 @@
         display: none;
       }
       .field > span,
+      .field-head label,
       .riders legend {
         color: var(--muted);
       }
@@ -379,6 +380,55 @@
         text-align: right;
         font-weight: 600;
       }
+      /* A field's label with its (i) button at the end of the line. */
+      .field-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px;
+      }
+      button.info-toggle {
+        width: 1.25rem;
+        height: 1.25rem;
+        padding: 0;
+        border-radius: 50%;
+        border-color: var(--muted);
+        background: var(--bg);
+        color: var(--muted);
+        font-size: 0.75rem;
+        font-style: italic;
+        font-family: Georgia, serif;
+        line-height: 1;
+      }
+      button.info-toggle[aria-expanded="true"] {
+        border-color: var(--blue);
+        background: var(--blue);
+        color: #fff;
+      }
+      .info {
+        font-size: 0.8rem;
+        line-height: 1.4;
+        color: var(--fg);
+        background: var(--body);
+        border-radius: 4px;
+        padding: 6px 8px;
+      }
+      .info[hidden] {
+        display: none;
+      }
+      .info p,
+      .info ul {
+        margin: 0 0 4px;
+      }
+      .info ul {
+        padding-left: 1.1em;
+      }
+      .info > :last-child {
+        margin-bottom: 0;
+      }
+      .info a {
+        color: var(--blue);
+      }
       .notes {
         font-size: 0.85rem;
         color: var(--muted);
@@ -410,10 +460,6 @@
     <main>
       <div class="page-only">
         <h1>Three Doors Open: A Busy Stop</h1>
-        <ul class="lede">
-          <li>TCQSM's rates are used per channel</li>
-          <li>Crowds are distributed by TCQSM's shares</li>
-        </ul>
       </div>
 
       <div class="controls">

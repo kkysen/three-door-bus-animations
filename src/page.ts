@@ -12,6 +12,9 @@ import {
   parseSettings,
 } from "./settings.ts";
 import {
+  ALIGHT,
+  ALIGHT_FRONT,
+  BOARD,
   BUSES,
   capacityOf,
   seatsOf,
@@ -167,6 +170,127 @@ function select(options: [string, string][]): HTMLSelectElement {
 const field = (label: string, control: HTMLElement): HTMLLabelElement =>
   h("label", { className: "field" }, h("span", {}, label), control);
 
+/** A link to page 6-`n` of the TCQSM 4th edition online, whose pages are numbered through the book from 310 + `n`. */
+const tcqsm = (n: number): HTMLAnchorElement =>
+  h(
+    "a",
+    {
+      href: `https://www.nationalacademies.org/read/29449/chapter/7#${310 + n}`,
+      target: "_blank",
+      rel: "noopener",
+    },
+    `p. 6-${n}`,
+  );
+
+/** Gives each control with an info panel its own id, as the page can show several buses. */
+let infoFields = 0;
+
+/**
+ * `control` under its label and an (i) button,
+ * which shows or hides `info` below the control; Escape hides it too.
+ * The button sits outside the `<label>`, so the label still names the control.
+ */
+function infoField(
+  label: string,
+  control: HTMLSelectElement,
+  ...info: (Node | string)[]
+): HTMLDivElement {
+  const id = `field-${++infoFields}`;
+  control.id = id;
+  const panel = h(
+    "div",
+    { className: "info", id: `${id}-info`, hidden: true },
+    ...info,
+  );
+  const button = h("button", { type: "button", className: "info-toggle" }, "i");
+  button.setAttribute("aria-label", `About ${label}`);
+  button.setAttribute("aria-controls", panel.id);
+  button.setAttribute("aria-expanded", "false");
+  const show = (open: boolean): void => {
+    panel.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+  };
+  button.addEventListener("click", () =>
+    show(button.getAttribute("aria-expanded") !== "true"),
+  );
+  const out = h(
+    "div",
+    { className: "field" },
+    h(
+      "div",
+      { className: "field-head" },
+      h("label", { htmlFor: id }, label),
+      button,
+    ),
+    control,
+    panel,
+  );
+  out.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || panel.hidden) return;
+    show(false);
+    button.focus();
+  });
+  return out;
+}
+
+const secs = (seconds: number): string => `${seconds} s`;
+
+/** What the fare choices mean, for the Fares field's info panel. */
+const faresInfo = (): (Node | string)[] => [
+  h(
+    "p",
+    {},
+    "Seconds per rider getting on, per door channel (TCQSM ",
+    tcqsm(10),
+    "):",
+  ),
+  h(
+    "ul",
+    {},
+    h("li", {}, `Off-board: ${secs(BOARD)}, every door`),
+    h(
+      "li",
+      {},
+      `All-door boarding: ${secs(FARE_METHODS.smartCard.seconds)}, every door, a card reader at each`,
+    ),
+    h(
+      "li",
+      {},
+      "Front-door boarding: the front door only, at the time for how riders pay",
+    ),
+  ),
+  h(
+    "p",
+    {},
+    `Getting off: ${secs(ALIGHT_FRONT)} at the front door, ${secs(ALIGHT)} at the others.`,
+  ),
+];
+
+/** What the busiest channel choices mean, for its info panel. */
+const busiestInfo = (): (Node | string)[] => [
+  h(
+    "p",
+    {},
+    "The busiest channel takes the TCQSM's share of riders, the others an even split (",
+    tcqsm(78),
+    ").",
+  ),
+  h(
+    "ul",
+    {},
+    h(
+      "li",
+      {},
+      "Same on/off: one channel is busiest both ways, the TCQSM's conservative case.",
+    ),
+    h(
+      "li",
+      {},
+      "Split on/off: the busiest channel off is behind the busiest on, as riders keep to their right (our assumption).",
+    ),
+  ),
+];
+
 const FARES: [Fare["policy"], string][] = [
   ["offboard", "Off-board"],
   ["tap", "All-door boarding"],
@@ -192,7 +316,7 @@ function setupFor(item: Item): HTMLElement {
     ["split", "Split on/off"],
   ]);
   const methodField = field("Paid by", method);
-  const crowdField = field("Busiest channel", crowd);
+  const crowdField = infoField("Busiest channel", crowd, ...busiestInfo());
   const remove = h(
     "button",
     { type: "button", className: "secondary remove" },
@@ -211,7 +335,7 @@ function setupFor(item: Item): HTMLElement {
     { className: "setup" },
     field("Bus", bus),
     riders,
-    field("Fares", fare),
+    infoField("Fares", fare, ...faresInfo()),
     methodField,
     crowdField,
     remove,

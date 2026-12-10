@@ -45,9 +45,6 @@ h1 {
   max-width: 65ch;
   line-height: 1.5;
 }
-ul.lede {
-  padding-left: 1.25em;
-}
 /* Embedded, only the figure shows. */
 .embed .page-only {
   display: none;
