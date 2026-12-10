@@ -89,7 +89,10 @@ interface Item {
   plan: HTMLElement;
   bar: HTMLElement;
   barLabel: HTMLElement;
+  /** The whole stop's length on the bar, shown from the start, so the buses compare without waiting. */
+  total: HTMLElement;
   fill: HTMLElement;
+  /** The bus's dwell, s, shown from the start. */
   out: HTMLOutputElement;
   /** Sets the bus's controls to its scenario. */
   sync: () => void;
@@ -134,13 +137,14 @@ function addBus(scenario: Scenario): Item {
     stage,
   );
   const barLabel = h("span");
+  const total = h("div", { className: "total" });
   const fill = h("div", { className: "fill" });
   const out = h("output", {}, "0.0 s");
   const bar = h(
     "div",
     { className: "bar" },
     barLabel,
-    h("div", { className: "track" }, fill),
+    h("div", { className: "track" }, total, fill),
     out,
   );
   busesHost.append(section);
@@ -159,6 +163,7 @@ function addBus(scenario: Scenario): Item {
     plan,
     bar,
     barLabel,
+    total,
     fill,
     out,
     sync: () => {},
@@ -410,10 +415,13 @@ function show(): void {
     s.clock.textContent =
       t >= dwell
         ? `Doors close at ${dwell.toFixed(1)} s`
-        : `${upTo.toFixed(1)} s`;
+        : `${upTo.toFixed(1)} of ${dwell.toFixed(1)} s`;
     s.clock.classList.toggle("done", t >= dwell);
-    s.fill.style.width = `${longest > 0 ? (upTo / longest) * 100 : 0}%`;
-    s.out.textContent = `${upTo.toFixed(1)} s`;
+    const share = (x: number): string =>
+      `${longest > 0 ? (x / longest) * 100 : 0}%`;
+    s.total.style.width = share(dwell);
+    s.fill.style.width = share(upTo);
+    s.out.textContent = `${dwell.toFixed(1)} s`;
   }
   for (const { tick, at } of ticks) tick.hidden = t < at;
   scrub.value = String(t);

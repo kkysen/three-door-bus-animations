@@ -386,7 +386,19 @@
         background: var(--body);
         border-radius: 2px;
       }
+      /* The whole stop, faint, from the start; the fill grows over it as the stop plays. */
+      .bar .total {
+        position: absolute;
+        inset: 0 auto 0 0;
+        background: var(--navy);
+        opacity: 0.22;
+        border-radius: 2px;
+      }
+      .bar.fastest .total {
+        background: var(--blue);
+      }
       .bar .fill {
+        position: relative;
         height: 100%;
         width: 0;
         background: var(--navy);
