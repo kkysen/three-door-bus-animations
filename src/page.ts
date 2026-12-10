@@ -180,7 +180,7 @@ function addBus(scenario: Scenario): Item {
 
 /** `s`'s settings in a line: riders, fares, and crowding where it applies. */
 function summaryOf(s: Scenario): string {
-  const riders = `${s.onBoard} aboard, ${s.alighting} off, ${s.boarding} on`;
+  const riders = `${s.onBoard} onboard, ${s.alighting} off, ${s.boarding} on`;
   if (s.fare.policy === "front")
     return `${riders} · Front-door boarding, ${FARE_METHODS[s.fare.method].label.toLowerCase()}`;
   const fare = FARES.find(([p]) => p === s.fare.policy)?.[1] ?? "";
@@ -235,7 +235,7 @@ function setupFor(item: Item): HTMLElement {
     "fieldset",
     { className: "riders" },
     h("legend", {}, "Riders", holds),
-    field("Aboard", onBoard),
+    field("Onboard", onBoard),
     field("Off", off),
     field("On", on),
   );

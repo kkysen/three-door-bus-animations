@@ -278,7 +278,7 @@ describe("index.html's buses", () => {
       expect(await third.getByLabel(/^Bus(?!iest)/).inputValue()).toBe(
         "urbino",
       );
-      expect(await third.getByLabel("Aboard").inputValue()).toBe("90");
+      expect(await third.getByLabel("Onboard").inputValue()).toBe("90");
       expect(await third.getByLabel("Off", { exact: true }).inputValue()).toBe(
         "10",
       );
