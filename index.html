@@ -99,11 +99,16 @@
         display: none;
       }
       /* The time slider: a thumb big enough to drag by touch, on a thin track. */
+      /* The time slider with each bus's time under it, read as one control. */
+      .timeline {
+        display: grid;
+        gap: 4px;
+        margin-top: -8px;
+      }
       .scrub {
         display: flex;
         gap: 12px;
         align-items: center;
-        margin-top: -8px;
       }
       .scrub output {
         min-width: 3.5rem;
@@ -296,20 +301,14 @@
       .bars {
         display: grid;
         gap: 8px;
-        border-top: 1px solid var(--rule);
-        padding-top: 16px;
       }
+      /* The time column as wide as the slider's, so the times line up. */
       .bar {
         display: grid;
-        grid-template-columns: 9rem 1fr 4.5rem;
+        grid-template-columns: 4.5rem 1fr 3.5rem;
         gap: 12px;
         align-items: center;
         font-size: 0.95rem;
-      }
-      @media (max-width: 600px) {
-        .bar {
-          grid-template-columns: 4.5rem 1fr 3.5rem;
-        }
       }
       .bar .track {
         position: relative;
@@ -457,17 +456,31 @@
         </div>
       </div>
 
-      <div class="scrub">
-        <input
-          id="scrub"
-          type="range"
-          min="0"
-          max="60"
-          step="0.05"
-          value="0"
-          aria-label="Time at the stop"
-        />
-        <output id="scrub-out" for="scrub">0.0 s</output>
+      <div class="timeline">
+        <div class="scrub">
+          <input
+            id="scrub"
+            type="range"
+            min="0"
+            max="60"
+            step="0.05"
+            value="0"
+            aria-label="Time at the stop"
+          />
+          <output id="scrub-out" for="scrub">0.0 s</output>
+        </div>
+        <div class="bars" aria-label="Time at the stop">
+          <div class="bar">
+            <span>2 doors</span>
+            <div class="track"><div class="fill" id="fill-xd40"></div></div>
+            <output id="out-xd40">0.0 s</output>
+          </div>
+          <div class="bar">
+            <span>3 doors</span>
+            <div class="track"><div class="fill" id="fill-urbino"></div></div>
+            <output id="out-urbino">0.0 s</output>
+          </div>
+        </div>
       </div>
 
       <section class="bus" id="bus-xd40">
@@ -485,19 +498,6 @@
         </header>
         <div class="plan"></div>
       </section>
-
-      <div class="bars" aria-label="Time at the stop">
-        <div class="bar">
-          <span>2 doors</span>
-          <div class="track"><div class="fill" id="fill-xd40"></div></div>
-          <output id="out-xd40">0.0 s</output>
-        </div>
-        <div class="bar">
-          <span>3 doors</span>
-          <div class="track"><div class="fill" id="fill-urbino"></div></div>
-          <output id="out-urbino">0.0 s</output>
-        </div>
-      </div>
 
       <div class="notes">
         <p>
