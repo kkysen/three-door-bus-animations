@@ -11,7 +11,8 @@
     "gif": "bun scripts/gif.ts",
     "fmt": "bun fmt",
     "fmt:check": "bun fmt --check",
-    "lint": "oxlint src scripts"
+    "lint": "oxlint src scripts",
+    "test": "bun test"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",

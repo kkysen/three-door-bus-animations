@@ -35,12 +35,18 @@ bun install
 bun run typecheck
 bun run fmt:check
 bun run lint
+bun test
 bun run build && bun run shots dist/index.html .scratch/shots 1 4 8
 ```
 
 `bun run fmt` formats the sources with `bun fmt`, and `bun run fmt:check` only checks them.
 `bun run lint` runs `oxlint` on `src` and `scripts`.
 The workflow runs all three checks before it builds.
+`bun test` runs the simulation's tests, `src/sim.test.ts`,
+and the end-to-end ones, `scripts/exports.test.ts`,
+which build the page and the SVGs into `.scratch/test-exports` and need Chromium's headless shell and `ffmpeg`;
+`bun test src` runs only the simulation's.
+The workflow runs them too, before it builds.
 `bun run shots` screenshots the built page on a desktop and a phone,
 the given numbers of seconds after it loads.
 The SVGs and the video set their text in Yaldevi,

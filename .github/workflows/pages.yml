@@ -34,6 +34,7 @@ jobs:
       # Chromium's headless shell, which the video and the GIF are drawn in, and `ffmpeg`, which encodes them.
       - run: bunx playwright install --with-deps --only-shell chromium
       - run: sudo apt-get install --yes ffmpeg
+      - run: bun test
       - run: bun run build
       - run: bun run svg
       - run: bun run mp4
