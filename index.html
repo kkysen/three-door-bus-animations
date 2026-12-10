@@ -120,6 +120,14 @@
         font-weight: 600;
         color: var(--navy);
       }
+      .scrub.speed {
+        flex: 0 1 12rem;
+        min-width: 8rem;
+      }
+      .scrub.speed output {
+        min-width: 2.5rem;
+        text-align: left;
+      }
       .scrub input {
         flex: 1;
         min-width: 0;
@@ -508,7 +516,18 @@
             <path d="M4.5 3.5h4v13h-4zM11.5 3.5h4v13h-4z" />
           </svg>
         </button>
-        <button id="speed" type="button" class="secondary">3× speed</button>
+        <div class="scrub speed">
+          <input
+            id="speed"
+            type="range"
+            min="1"
+            max="10"
+            step="1"
+            value="3"
+            aria-label="Playback speed"
+          />
+          <output id="speed-out" for="speed">3×</output>
+        </div>
         <div class="legend">
           <span><i style="background: var(--alight)"></i>Getting off</span
           ><span><i style="background: var(--board)"></i>Getting on</span

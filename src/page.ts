@@ -542,10 +542,11 @@ const endScrub = (): void => {
 };
 for (const type of ["change", "pointerup", "pointercancel"])
   scrub.addEventListener(type, endScrub);
-need(document, "#speed", HTMLButtonElement).addEventListener("click", (e) => {
-  speed = speed === 3 ? 1 : speed === 1 ? 6 : 3;
-  if (e.currentTarget instanceof HTMLElement)
-    e.currentTarget.textContent = `${speed}× speed`;
+const speedInput = need(document, "#speed", HTMLInputElement);
+const speedOut = need(document, "#speed-out", HTMLOutputElement);
+speedInput.addEventListener("input", () => {
+  speed = Number(speedInput.value);
+  speedOut.textContent = `${speed}×`;
 });
 
 // Door channels, riders stepping through each channel, shown at 2× speed.

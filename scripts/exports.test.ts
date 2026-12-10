@@ -226,6 +226,32 @@ describe("index.html's buses", () => {
     }
   }, 30_000);
 
+  test("the speed slider sets how fast the stop plays, 3\u00d7 to begin with", async () => {
+    const { page, errors } = await tab();
+    await page.goto(pathToFileURL(PAGE).href, { waitUntil: "load" });
+    try {
+      const speed = page.locator("#speed");
+      expect(await speed.inputValue()).toBe("3");
+      expect(await page.locator("#speed-out").textContent()).toBe("3\u00d7");
+      // The time after `ms` of playing from the start at `rate`.
+      const after = async (rate: string): Promise<number> => {
+        await speed.fill(rate);
+        await page.locator("#scrub").fill("0");
+        await page.waitForTimeout(400);
+        return Number(await page.locator("#scrub").inputValue());
+      };
+      const slow = await after("1");
+      const fast = await after("10");
+      expect(await page.locator("#speed-out").textContent()).toBe("10\u00d7");
+      expect(slow).toBeGreaterThan(0);
+      expect(fast).toBeGreaterThan(slow * 3);
+      expect(new URL(page.url()).search).not.toContain("speed");
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   test("paused, it stays paused through a setting change and a replay", async () => {
     // With motion, so the stop plays by itself on load, as it does for most readers.
     const { page, errors } = await tab();
