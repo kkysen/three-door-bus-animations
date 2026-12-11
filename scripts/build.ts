@@ -22,8 +22,13 @@ const PAGES = [
   },
 ];
 
-async function minifyStyle(entry: string): Promise<string> {
-  const result = await Bun.build({ entrypoints: [entry], minify: true });
+/** Minifies the style file `entry`, or `source` as if it were that file. */
+async function minifyStyle(entry: string, source?: string): Promise<string> {
+  const result = await Bun.build({
+    entrypoints: [entry],
+    ...(source === undefined ? {} : { files: { [entry]: source } }),
+    minify: true,
+  });
   if (!result.success) {
     for (const log of result.logs) console.error(log);
     process.exit(1);
@@ -59,6 +64,13 @@ for (const page of PAGES) {
   let html = await Bun.file(page.html).text();
   if (!html.includes(STYLE)) throw new Error(`${page.html} has no ${STYLE}`);
   html = html.replace(STYLE, () => `<style>${css}</style>`);
+  const own = /<style>([\s\S]*?)<\/style>/g;
+  const styles = [...html.matchAll(own)];
+  for (const [block, source] of styles) {
+    if (source === undefined || block === `<style>${css}</style>`) continue;
+    const min = await minifyStyle(`${page.html}.css`, source);
+    html = html.replace(block, () => `<style>${min}</style>`);
+  }
   if (page.script !== undefined) {
     if (!html.includes(SCRIPT))
       throw new Error(`${page.html} has no ${SCRIPT}`);
