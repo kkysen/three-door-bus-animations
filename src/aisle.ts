@@ -7,7 +7,8 @@
  *
  * Rules (see `docs/aisle-model.md`, sections 2 and 5):
  * - A rider occupies `x ± HALF_DEPTH`.
- * - Same direction, or two standing riders (`dir` 0): the occupied intervals must stay at least `FOLLOW_GAP` apart.
+ * - Same direction (moving): the occupied intervals must stay at least `FOLLOW_GAP` apart.
+ * - Two standing riders (`dir` 0) never conflict, however close: standing still, they never move toward each other.
  * - Opposite directions may pass in a `pass` or `squeeze` stretch.
  *   A `single` stretch is claimed whole by one direction while anyone is in it,
  *   so any opposed pair sharing one at the same time conflicts, however far apart they are.
@@ -203,6 +204,8 @@ function firstConflict(
   b: Booking,
   singles: readonly Stretch[],
 ): Pick<Conflict, "kind" | "t"> | null {
+  // Two standers never move toward each other.
+  if (a.dir === 0 && b.dir === 0) return null;
   // A stander only blocks a mover where the aisle is single-file.
   const stander = a.dir === 0 && b.dir !== 0 ? a : b.dir === 0 && a.dir !== 0 ? b : null;
   if (stander && !inSingle(at(stander.points, 0).x, singles)) return null;

@@ -73,8 +73,8 @@ describe("plan", () => {
         const W = setup.bus.width;
         expect(tracks.length).toBe(setup.riders.length);
 
-        // (a) No rider getting off conflicts with any booking (standees packed shoulder to shoulder do, with each other).
-        for (const b of table.all().filter((o) => o.rider.startsWith("off")))
+        // (a) No booking conflicts with any other (standers never conflict with each other).
+        for (const b of table.all())
           expect(table.conflicts(b), `${label} ${b.rider}`).toEqual([]);
 
         setup.riders.forEach((p, i) => {

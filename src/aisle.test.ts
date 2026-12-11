@@ -62,10 +62,26 @@ test("a faster follower catches up and conflicts at the moment the gap closes", 
 
 test("bookings that do not overlap in time never conflict, and touching ends do not either", () => {
   const table = new Table(wide);
+  table.book(walk("a", 0, 0, 5, 1));
+  expect(table.conflicts(walk("b", 6, 5, 6, 1))).toEqual([]);
+  expect(table.conflicts(walk("b", 5, 5, 6, 1))).toEqual([]);
+  expect(table.conflicts(walk("b", 4.9, 5, 6, 1))).toHaveLength(1);
+});
+
+test("a rider does not conflict with their own earlier booking", () => {
+  const table = new Table(wide);
   table.book(stand("a", 0, 5, 4));
-  expect(table.conflicts(stand("b", 6, 9, 4))).toEqual([]);
-  expect(table.conflicts(stand("b", 5, 9, 4))).toEqual([]);
-  expect(table.conflicts(stand("b", 4.9, 9, 4))).toHaveLength(1);
+  expect(table.conflicts(stand("a", 0, 5, 4))).toEqual([]);
+});
+
+test("two standing riders never conflict, even 0.45 m apart or on the same spot", () => {
+  const table = new Table(narrow);
+  table.book(stand("a", 0, 10, 5));
+  expect(table.conflicts(stand("b", 0, 10, 5.45))).toEqual([]);
+  expect(table.conflicts(stand("b", 0, 10, 5))).toEqual([]);
+  expect(table.earliestFree(stand("b", 0, 10, 5.45))).toBe(0);
+  // A walker in the same single-file stretch still conflicts with a stander.
+  expect(table.conflicts(walk("w", 0, 0, 9, 1))[0]?.with.rider).toBe("a");
 });
 
 test("a rider does not conflict with their own earlier booking", () => {
