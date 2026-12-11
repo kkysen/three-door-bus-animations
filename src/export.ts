@@ -229,7 +229,7 @@ export function busesSvg(
     dur: end / speed + PAUSE,
   };
   const stateAt = (run: Run, t: number): BusState =>
-    busState(run, Math.max(0, t - lead), arrival(t));
+    busState(run, t - lead, arrival(t));
   // The still frame: 4 s after the fastest bus's doors close, as the CLI's, or the end if sooner.
   const stillAt = Math.min(
     end,

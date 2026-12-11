@@ -21,6 +21,7 @@ import {
   driveAt,
   dwellOf,
   endOf,
+  LEAD,
   loadsOf,
   share,
   TWO_WAY,
@@ -66,7 +67,7 @@ function run(key: BusKey, version: Version): Run {
 }
 
 /** The frame at `t`, s. */
-const frameAt = (t: number): number => Math.round(t / DT);
+const frameAt = (r: Run, t: number): number => Math.round((t - r.t0) / DT);
 
 /** The busiest door's riders off and on, by the TCQSM's Exhibit 6-49 (4th ed., p. 6-78), of 20 each. */
 const BUSIEST: Record<number, { off: number; on: number }> = {
@@ -486,7 +487,7 @@ describe("dwell", () => {
         const r = run(key, version);
         expect(r.end).toBeCloseTo(end, 9);
         for (const tr of r.tracks)
-          expect(tr.x.length).toBe(Math.ceil(end / DT) + 1);
+          expect(tr.x.length).toBe(Math.ceil(end / DT) + Math.round(LEAD / DT) + 1);
       }
     },
   );
@@ -617,7 +618,7 @@ describe("where riders end up", () => {
     "$key $version: riders getting on are inside when the doors close",
     ({ key, version }) => {
       const r = run(key, version);
-      const i = frameAt(r.dwell);
+      const i = frameAt(r, r.dwell);
       for (const tr of r.tracks.filter((t) => t.kind === "on")) {
         const x = tr.x[i] as number;
         const y = tr.y[i] as number;
@@ -729,7 +730,7 @@ describe("tracks", () => {
     ({ key, version }) => {
       const r = run(key, version);
       for (const tr of r.tracks) {
-        const i = frameAt(tr.start);
+        const i = frameAt(r, tr.start);
         // Before their turn, a rider may shuffle up in line, but never crosses the bus's curb-side wall.
         const side = Math.sign((tr.y[0] as number) - r.bus.width);
         for (let j = 0; j < i; j++)
@@ -774,7 +775,7 @@ describe("poseAt", () => {
       const h = DT / 4;
       r.tracks.forEach((tr, i) => {
         for (let k = 0; k < tr.x.length; k += 7) {
-          const t = k * DT;
+          const t = r.t0 + k * DT;
           const p = poseAt(r, i, t);
           const shift = tr.kind === "on" ? driveAt(r, t) : 0;
           expect(p.x).toBeCloseTo((tr.x[k] as number) - shift, 5);
@@ -782,7 +783,7 @@ describe("poseAt", () => {
           expect(p.opacity).toBeCloseTo(tr.opacity[k] as number, 5);
         }
         // A quarter step apart, a rider moves no faster than they walk plus the bus drives.
-        for (let t = 0; t < r.end; t += h) {
+        for (let t = r.t0; t < r.end; t += h) {
           const a = poseAt(r, i, t);
           const b = poseAt(r, i, t + h);
           const bus = Math.max(0, driveAt(r, t + h) - driveAt(r, t));
@@ -798,13 +799,31 @@ describe("poseAt", () => {
     const r = run("urbino", "conservative");
     const last = (r.tracks[0]?.x.length ?? 1) - 1;
     r.tracks.forEach((tr, i) => {
-      const before = poseAt(r, i, -5);
+      const before = poseAt(r, i, r.t0 - 5);
       expect(before.x).toBeCloseTo(tr.x[0] as number, 5);
       expect(before.y).toBeCloseTo(tr.y[0] as number, 5);
       const after = poseAt(r, i, r.end + 5);
       expect(after.y).toBeCloseTo(tr.y[last] as number, 5);
       if (tr.kind === "off")
         expect(after.x).toBeCloseTo(tr.x[last] as number, 5);
+    });
+  });
+
+  test("starts at the pull-in, `t0 = -LEAD`, riders holding their poses at 0 until then", () => {
+    const r = run("urbino", "conservative");
+    expect(r.t0).toBe(-LEAD);
+    const zero = frameAt(r, 0);
+    expect(zero).toBe(Math.round(LEAD / DT));
+    r.tracks.forEach((tr, i) => {
+      expect(tr.x[0]).toBe(tr.x[zero] as number);
+      const at0 = poseAt(r, i, 0);
+      for (let t = r.t0; t <= 0; t += DT * 3) {
+        const p = poseAt(r, i, t);
+        expect(p.x).toBeCloseTo(at0.x, 5);
+        expect(p.y).toBeCloseTo(at0.y, 5);
+        expect(p.heading).toBeCloseTo(at0.heading, 5);
+        expect(p.opacity).toBeCloseTo(at0.opacity, 5);
+      }
     });
   });
 
@@ -924,8 +943,8 @@ describe("fare policies", () => {
           expect(r.dwell).toBeCloseTo(dwellOf(s), 9);
           // The boarders each end inside the bus, at their own spot.
           // (The last to board is still walking in at the doors' closing, so spots are compared at the end.)
-          const i = frameAt(r.dwell);
-          const last = frameAt(r.end);
+          const i = frameAt(r, r.dwell);
+          const last = frameAt(r, r.end);
           const ons = r.tracks.filter((t) => t.kind === "on");
           ons.forEach((a, j) => {
             expect(a.x[i] as number).toBeGreaterThan(0);
@@ -1149,8 +1168,8 @@ describe("riders on board", () => {
         expect(tr.y[0] as number).toBeGreaterThan(0);
         expect(tr.y[0] as number).toBeLessThan(r.bus.width);
       }
-      const i = frameAt(r.dwell);
-      const last = frameAt(r.end);
+      const i = frameAt(r, r.dwell);
+      const last = frameAt(r, r.end);
       const ons = r.tracks.filter((t) => t.kind === "on");
       for (const tr of ons) {
         // Inside when the doors close.
@@ -1262,7 +1281,7 @@ describe("crowds waiting to board", () => {
           -Infinity,
         ];
         for (const tr of r.tracks.filter((t) => t.kind === "on")) {
-          for (let i = 0; i * DT < tr.start && i < tr.x.length; i++) {
+          for (let i = 0; r.t0 + i * DT < tr.start && i < tr.x.length; i++) {
             const x = tr.x[i] as number;
             const y = tr.y[i] as number;
             left = Math.min(left, x - RIDER_REACH);
@@ -1283,10 +1302,10 @@ describe("crowds waiting to board", () => {
         const offs = r.tracks.filter((t) => t.kind === "off");
         let closest = Infinity;
         for (let i = 0; i < (r.tracks[0]?.x.length ?? 0); i++) {
-          const waiting = ons.filter((t) => i * DT < t.start);
+          const waiting = ons.filter((t) => r.t0 + i * DT < t.start);
           for (const o of offs) {
             // Walking away: its turn has come, it is off the bus, and it still shows.
-            if (i * DT < o.start || (o.y[i] as number) <= W) continue;
+            if (r.t0 + i * DT < o.start || (o.y[i] as number) <= W) continue;
             if ((o.opacity[i] as number) <= 0) continue;
             for (const q of waiting)
               closest = Math.min(
@@ -1339,7 +1358,7 @@ describe("crowds waiting to board", () => {
         let closest = Infinity;
         for (let i = 0; i < (r.tracks[0]?.x.length ?? 0); i++) {
           const waiting = ons
-            .filter((t) => i * DT < t.start)
+            .filter((t) => r.t0 + i * DT < t.start)
             .map((t) => ({ x: t.x[i] as number, y: t.y[i] as number }))
             .sort((a, b) => a.x - b.x);
           waiting.forEach((p, j) => {
@@ -1352,7 +1371,7 @@ describe("crowds waiting to board", () => {
         }
         expect(closest, at).toBeGreaterThanOrEqual(0.4);
         // However far along the curb a rider waited, it is aboard, the doors closing behind its shoulders, when they close.
-        const shut = Math.round(r.dwell / DT);
+        const shut = frameAt(r, r.dwell);
         for (const t of ons)
           expect(t.y[shut] as number, at).toBeLessThan(W - 0.25);
       }

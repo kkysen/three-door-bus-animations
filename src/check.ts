@@ -9,7 +9,7 @@ export type ViolationKind = "overlap" | "unplaced" | "sweep" | "head-on";
 
 export interface Violation {
   kind: ViolationKind;
-  /** The frame (time `frame * DT`) the rule is broken in. */
+  /** The frame (time `run.t0 + frame * DT`) the rule is broken in. */
   frame: number;
   /** Indexes into `run.tracks`. */
   riders: number[];
@@ -187,7 +187,7 @@ export function checkRun(
   // 3. Nobody is inside an inward door's leaf sweep when the doors close.
   const close =
     options.closeFrame ??
-    Math.min(Math.max(0, Math.round(run.dwell / DT)), Math.max(0, last));
+    Math.min(Math.max(0, Math.round((run.dwell - run.t0) / DT)), Math.max(0, last));
   for (const s of options.sweeps ?? []) {
     for (let i = 0; i < tracks.length; i++) {
       if (close > last || !shown(i, close)) continue;

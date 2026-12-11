@@ -10,6 +10,11 @@ export const ALIGHT_FRONT = 2.5; // s per rider, alighting at the front door
 export const ACCEL = 1.2; // m/s², pulling away
 export const PULL_DELAY = 1; // s from the doors closing to the bus moving
 export const DOOR_CLOSE = 0.8; // s for a door's leaves to slide shut
+// The bus pulls in over `PULL_IN` s, slowing evenly to a stop, then its doors open over `DOOR_OPEN` s,
+// all before the stop's own clock starts at 0: a run's tracks start `LEAD` s earlier.
+export const PULL_IN = 3;
+export const DOOR_OPEN = DOOR_CLOSE;
+export const LEAD = PULL_IN + DOOR_OPEN;
 export const DT = 0.05; // simulation step, s
 export const STRIDE = 2.5; // m/s², how fast a rider gets up to speed and slows to a stop
 export const TURN = 10; // rad/s, how fast a rider turns
@@ -891,8 +896,11 @@ export interface Run {
   bus: Bus;
   /** When the last rider is through and the doors close, s. */
   dwell: number;
+  /** The first moment simulated, s: `-LEAD`, when the bus starts to pull in. */
+  t0: number;
   /** The last moment simulated, s. */
   end: number;
+  /** Each sampled every `DT` s from `t0`, so frame `k` is at `t0 + k * DT`. */
   tracks: Track[];
 }
 
@@ -1484,7 +1492,9 @@ export function simulate(scenario: Scenario, end: number): Run {
     }
   };
 
-  const frames = Math.ceil(end / DT) + 1;
+  const t0 = -LEAD;
+  const lead = Math.round(-t0 / DT);
+  const frames = lead + Math.ceil(end / DT) + 1;
   const tracks: Track[] = riders.map((p) => ({
     kind: p.kind,
     start: p.start,
@@ -1514,8 +1524,9 @@ export function simulate(scenario: Scenario, end: number): Run {
       tr.opacity[i] = p.opacity;
     });
   };
-  record(0);
-  for (let i = 1; i < frames; i++) {
+  // Through the lead, everyone holds their pose at 0.
+  for (let k = 0; k <= lead; k++) record(k);
+  for (let i = 1; i < frames - lead; i++) {
     const t = i * DT;
     for (const p of riders) {
       if (p.phase === "wait" && t >= p.start) {
@@ -1566,9 +1577,9 @@ export function simulate(scenario: Scenario, end: number): Run {
       if (p.kind === "off" && p.phase === "go" && p.path.length === 0)
         p.opacity = Math.max(0, p.opacity - DT * 0.8);
     }
-    record(i);
+    record(lead + i);
   }
-  return { scenario, bus, dwell: dwellOf(scenario), end, tracks };
+  return { scenario, bus, dwell: dwellOf(scenario), t0, end, tracks };
 }
 
 /** How far the bus has pulled forward, m: still until a second after the doors close, then at `ACCEL`. */
@@ -1613,7 +1624,7 @@ export function poseAt(run: Run, i: number, t: number): Pose {
   const tr = run.tracks[i];
   if (tr === undefined) throw new Error(`no rider ${i}`);
   const last = tr.x.length - 1;
-  const f = Math.min(Math.max(t / DT, 0), last);
+  const f = Math.min(Math.max((t - run.t0) / DT, 0), last);
   const i0 = Math.floor(f);
   const i1 = Math.min(i0 + 1, last);
   const u = f - i0;

@@ -43,6 +43,7 @@ const runOf = (tracks: Track[], dwell = 0): Run => ({
   scenario: scenarioOf("xd40", "conservative"),
   bus,
   dwell,
+  t0: 0,
   end: 1,
   tracks,
 });

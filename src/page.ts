@@ -19,11 +19,13 @@ import {
   BUSES,
   capacityOf,
   seatsOf,
-  DOOR_CLOSE,
+  DOOR_OPEN,
   ease,
   endOf,
   type Fare,
   FARE_METHODS,
+  LEAD,
+  PULL_IN,
   type Run,
   type Scenario,
   simulate,
@@ -95,10 +97,7 @@ const items: Item[] = [];
 let nextUid = 0;
 // The bus pulls in over `PULL_IN` s, slowing evenly to a stop from `APPROACH` m out, then its doors open over `DOOR_OPEN` s,
 // all before the clock starts: `t` is the page's time, and the stop's is `t - LEAD`.
-const PULL_IN = 3;
-const DOOR_OPEN = DOOR_CLOSE;
 const APPROACH = 12;
-const LEAD = PULL_IN + DOOR_OPEN;
 
 let END = 0;
 let longest = 0;
@@ -554,7 +553,7 @@ function arrivalAt(t: number): Arrival {
 }
 
 function show(): void {
-  const st = Math.max(0, t - LEAD);
+  const st = t - LEAD;
   for (const s of items) {
     if (s.run === null || s.parts === null) continue;
     const f = busFrame(s.run, st, arrivalAt(t));
@@ -564,7 +563,7 @@ function show(): void {
     p.leaves.forEach((l, i) => apply(l, f.leaves[i] ?? {}));
     p.riders.forEach((r, i) => apply(r, f.riders[i] ?? {}));
     const dwell = s.run.dwell;
-    const upTo = Math.min(st, dwell);
+    const upTo = Math.max(0, Math.min(st, dwell));
     s.clock.textContent =
       st >= dwell
         ? `Doors close at ${dwell.toFixed(1)} s`
