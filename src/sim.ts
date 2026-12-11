@@ -71,6 +71,12 @@ export interface Seat extends Point {
 export const seatHeading = (seat: Seat, aisle: number): number =>
   seat.side ? (Math.sign(aisle - seat.y) * Math.PI) / 2 : Math.PI;
 
+/**
+ * Which way a rider standing in a spot of the 0.38 m grid faces: forward and toward the curb, at 45 degrees,
+ * the one heading in which `BODY`-sized ovals on that grid touch none of their 8 neighbours.
+ */
+export const STAND_HEADING = (3 * Math.PI) / 4;
+
 /** A wheelchair position, along the street-side or curb-side wall. */
 export interface Zone {
   x0: number;
@@ -1068,6 +1074,8 @@ export function simulate(scenario: Scenario, end: number): Run {
     y: W + QUEUE_FRONT + row * QUEUE_ROW,
   });
 
+  const onSpot = (p: Point): boolean =>
+    ordered.some((s) => s.x === p.x && s.y === p.y);
   const riders: Rider[] = [];
   const add = (
     kind: RiderKind,
@@ -1091,10 +1099,18 @@ export function simulate(scenario: Scenario, end: number): Run {
       path: [],
       phase: "wait",
       opacity: 1,
-      heading: kind === "off" ? Math.PI / 2 : -Math.PI / 2,
+      heading: onSpot(home)
+        ? STAND_HEADING
+        : kind === "off"
+          ? Math.PI / 2
+          : -Math.PI / 2,
       stuck: 0,
       speed: 0,
-      face: kind === "off" ? Math.PI / 2 : -Math.PI / 2,
+      face: onSpot(home)
+        ? STAND_HEADING
+        : kind === "off"
+          ? Math.PI / 2
+          : -Math.PI / 2,
     });
   };
   // Riders getting off go first at each channel, and leave their seats free for riders getting on,
@@ -1356,7 +1372,7 @@ export function simulate(scenario: Scenario, end: number): Run {
     opacity: new Float32Array(frames).fill(1),
   });
   for (const s of staySeats) tracks.push(still(s, seatHeading(s, aisle)));
-  for (const p of stayStanding) tracks.push(still(p, Math.PI));
+  for (const p of stayStanding) tracks.push(still(p, STAND_HEADING));
   const record = (i: number): void => {
     riders.forEach((p, j) => {
       const tr = tracks[j] as Track;
@@ -1410,7 +1426,7 @@ export function simulate(scenario: Scenario, end: number): Run {
         const seat = bus.seats.find(
           (s) => s.x === p.dest.x && s.y === p.dest.y,
         );
-        if (seat !== undefined) p.face = seatHeading(seat, aisle);
+        p.face = seat === undefined ? STAND_HEADING : seatHeading(seat, aisle);
       }
       let turn = p.face - p.heading;
       while (turn > Math.PI) turn -= 2 * Math.PI;

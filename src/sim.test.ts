@@ -2,6 +2,7 @@
 // everyone where they belong when the doors close and at the end, and tracks the drawing can trust.
 
 import { describe, expect, test } from "bun:test";
+import { BODY, overlaps } from "./body.ts";
 import { BUS_VIEW, busScene, PX } from "./scene.ts";
 import {
   alightTime,
@@ -1357,5 +1358,54 @@ describe("crowds waiting to board", () => {
       }
     },
     120_000,
+  );
+});
+
+describe("riders at rest", () => {
+  test.each(KEYS)(
+    "no two riders' ovals overlap at the start or the end of a full %s, except two seated or two waiting outside",
+    (key) => {
+      const s: Scenario = {
+        bus: key,
+        onBoard: capacityOf(key),
+        alighting: 20,
+        boarding: 20,
+        version: "conservative",
+        fare: { policy: "offboard" },
+        doors: scenarioOf(key, "conservative").doors,
+      };
+      const r = simulate(s, endOf([s]));
+      const seats = BUSES[key].seats;
+      const last = (r.tracks[0]?.x.length ?? 1) - 1;
+      for (const i of [0, last]) {
+        const here = r.tracks
+          .filter((tr) => (tr.opacity[i] as number) > 0)
+          .map((tr) => {
+            const x = tr.x[i] as number;
+            const y = tr.y[i] as number;
+            return {
+              pose: { x, y, h: tr.heading[i] as number },
+              outside: y > r.bus.width,
+              seated: seats.some((p) => Math.hypot(p.x - x, p.y - y) < 1e-3),
+            };
+          });
+        const bad: string[] = [];
+        for (let a = 0; a < here.length; a++)
+          for (let b = a + 1; b < here.length; b++) {
+            const p = here[a] as (typeof here)[number];
+            const q = here[b] as (typeof here)[number];
+            if (p.seated && q.seated) continue;
+            // The crowd waiting to board is spaced 0.46 m, so shoulders there may touch by about 2 cm.
+            if (i === 0 && p.outside && q.outside) continue;
+            if (overlaps(p.pose, BODY, q.pose, BODY, 0))
+              bad.push(
+                `frame ${i}: (${p.pose.x.toFixed(2)}, ${p.pose.y.toFixed(2)}, h ${p.pose.h.toFixed(2)}) ` +
+                  `(${q.pose.x.toFixed(2)}, ${q.pose.y.toFixed(2)}, h ${q.pose.h.toFixed(2)})`,
+              );
+          }
+        expect(bad).toEqual([]);
+      }
+    },
+    60_000,
   );
 });
