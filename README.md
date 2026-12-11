@@ -96,6 +96,8 @@ bun test
 bun run build && bun run shots dist/bus-stop/index.html .scratch/shots 1 4 8
 ```
 
+`bun run dev [port]` builds the pages and serves `dist/` at `http://127.0.0.1:8137/` by default,
+rebuilding whenever a file in `pages/` or `src/` changes and reloading every open page.
 `bun run fmt` formats the sources with `bun fmt`, and `bun run fmt:check` only checks them.
 `bun run lint` runs `oxlint` on `src` and `scripts`.
 The workflow runs all three checks before it builds.
