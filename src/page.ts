@@ -276,6 +276,24 @@ const faresInfo = (): (Node | string)[] => [
   ),
 ];
 
+/** What the door choices mean, for the Doors field's info panel. */
+const doorsInfo = (): (Node | string)[] => [
+  h(
+    "p",
+    {},
+    "Door types vary by order. They change how the doors are drawn, not the times.",
+  ),
+  h(
+    "ul",
+    {},
+    ...Object.values(BUSES).flatMap((b) =>
+      b.doorSets.map((d) =>
+        h("li", {}, `${b.name}, ${d.label}: ${d.types.join(", ")}.`),
+      ),
+    ),
+  ),
+];
+
 /** What the busiest channel choices mean, for its info panel. */
 const busiestInfo = (): (Node | string)[] => [
   h(
@@ -325,6 +343,8 @@ function setupFor(item: Item): HTMLElement {
     ["conservative", "Same on/off"],
     ["split", "Split on/off"],
   ]);
+  const doors = select([]);
+  const doorsField = infoField("Doors", doors, ...doorsInfo());
   const methodField = field("Paid by", method);
   const crowdField = infoField("Busiest channel", crowd, ...busiestInfo());
   const remove = h(
@@ -345,6 +365,7 @@ function setupFor(item: Item): HTMLElement {
     { className: "setup" },
     field("Bus", bus),
     riders,
+    doorsField,
     infoField("Fares", fare, ...faresInfo()),
     methodField,
     crowdField,
@@ -360,6 +381,12 @@ function setupFor(item: Item): HTMLElement {
     const capacity = capacityOf(s.bus);
     for (const input of [onBoard, off, on]) input.max = String(capacity);
     holds.textContent = `${seatsOf(s.bus)} seats, ${capacity} in all`;
+    doors.replaceChildren(
+      ...BUSES[s.bus].doorSets.map((d) =>
+        h("option", { value: d.id }, d.label),
+      ),
+    );
+    doors.value = s.doors;
     fare.value = s.fare.policy;
     if (s.fare.policy === "front") method.value = s.fare.method;
     crowd.value = s.version;
@@ -379,8 +406,14 @@ function setupFor(item: Item): HTMLElement {
         : Number(input.value);
     const policy = fare.value;
     const m = isFareMethod(method.value) ? method.value : DEFAULT_METHOD;
+    const nextBus = isBusKey(bus.value) ? bus.value : prev.bus;
     const next: Scenario = {
-      bus: isBusKey(bus.value) ? bus.value : prev.bus,
+      bus: nextBus,
+      // The options are the previous bus's until the next sync, so a new bus starts with its first.
+      doors:
+        nextBus === prev.bus
+          ? doors.value
+          : (BUSES[nextBus].doorSets[0]?.id ?? ""),
       onBoard: n(onBoard, prev.onBoard),
       alighting: n(off, prev.alighting),
       boarding: n(on, prev.boarding),

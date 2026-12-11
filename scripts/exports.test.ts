@@ -228,6 +228,135 @@ describe("the bus stop page's buses", () => {
     }
   }, 30_000);
 
+  test("each bus's door types are chosen per bus, kept in the URL, and drawn", async () => {
+    // How each door's two leaves are drawn when shut: a rotation if the door swings, a slide if it is a plug.
+    const kinds = (page: Page): Promise<string[][]> =>
+      page.evaluate(() =>
+        [...document.querySelectorAll(".bus")].map((bus) => {
+          const doors = new Map<string, string>();
+          for (const leaf of bus.querySelectorAll("[id*='-leaf-']")) {
+            const door = /-leaf-(\d+)-/.exec(leaf.id)?.[1] ?? "";
+            doors.set(
+              door,
+              /^[a-z]+/.exec(leaf.getAttribute("transform") ?? "")?.[0] ?? "",
+            );
+          }
+          return [...doors.values()];
+        }),
+      );
+    // An old URL, with no door field, has each bus's default doors.
+    const old = await stopPage(
+      "?b=xd40.20.20.20.off.c&b=urbino.20.20.20.off.s",
+    );
+    try {
+      expect(await kinds(old.page)).toEqual([
+        ["rotate", "rotate"],
+        ["rotate", "translate", "translate"],
+      ]);
+      const doors = old.page
+        .locator(".bus")
+        .nth(1)
+        .getByLabel("Doors", { exact: true });
+      expect(await doors.inputValue()).toBe("plug");
+      expect(await doors.locator("option").allTextContents()).toEqual([
+        "Plug middle and rear",
+        "All inward",
+      ]);
+      await doors.selectOption("inward");
+      expect(await kinds(old.page)).toEqual([
+        ["rotate", "rotate"],
+        ["rotate", "rotate", "rotate"],
+      ]);
+      expect(new URL(old.page.url()).searchParams.getAll("b")).toEqual([
+        "xd40.20.20.20.off.c",
+        "urbino.20.20.20.off.s.inward",
+      ]);
+      const first = old.page
+        .locator(".bus")
+        .nth(0)
+        .getByLabel("Doors", { exact: true });
+      expect(await first.locator("option").allTextContents()).toEqual([
+        "New York",
+        "Both slide-glide",
+      ]);
+      // Changing the bus gives the new bus its default doors.
+      await old.page
+        .locator(".bus")
+        .nth(1)
+        .locator(".setup select")
+        .first()
+        .selectOption("xd40");
+      expect(new URL(old.page.url()).searchParams.getAll("b")[1]).toBe(
+        "xd40.20.20.20.off.s",
+      );
+      expect(old.errors).toEqual([]);
+    } finally {
+      await old.page.close();
+    }
+    // The URL round-trips: opened with the setting, the page shows it and writes the same URL back.
+    const given = ["xd40.20.20.20.off.c.glide", "urbino.20.20.20.off.s.inward"];
+    const again = await stopPage(`?b=${given[0]}&b=${given[1]}`);
+    try {
+      expect(await kinds(again.page)).toEqual([
+        ["rotate", "rotate"],
+        ["rotate", "rotate", "rotate"],
+      ]);
+      await again.page
+        .locator(".bus")
+        .nth(0)
+        .getByLabel("On", { exact: true })
+        .fill("20");
+      await again.page
+        .locator(".bus")
+        .nth(0)
+        .getByLabel("On", { exact: true })
+        .press("Enter");
+      expect(new URL(again.page.url()).searchParams.getAll("b")).toEqual(given);
+      expect(
+        await again.page
+          .locator(".bus")
+          .nth(0)
+          .getByLabel("Doors", { exact: true })
+          .inputValue(),
+      ).toBe("glide");
+      expect(again.errors).toEqual([]);
+    } finally {
+      await again.page.close();
+    }
+    // A door configuration the bus lacks falls back to its default.
+    const bad = await stopPage("?b=urbino.20.20.20.off.s.glide");
+    try {
+      expect(await kinds(bad.page)).toEqual([
+        ["rotate", "translate", "translate"],
+      ]);
+    } finally {
+      await bad.page.close();
+    }
+  }, 30_000);
+
+  test("the download link saves the doors chosen", async () => {
+    // The animations of the doors that swing, "rotate", where plug doors slide.
+    const rotates = async (search: string): Promise<number> => {
+      const { page } = await stopPage(search);
+      try {
+        const [download] = await Promise.all([
+          page.waitForEvent("download"),
+          page.getByRole("link", { name: /Download this animation/ }).click(),
+        ]);
+        const file = join(OUT, "doors-bus-stop.svg");
+        await download.saveAs(file);
+        const svg = await Bun.file(file).text();
+        return (svg.match(/type="rotate"/g) ?? []).length;
+      } finally {
+        await page.close();
+      }
+    };
+    const plug = await rotates("?b=urbino.20.20.20.off.s");
+    const inward = await rotates("?b=urbino.20.20.20.off.s.inward");
+    // Four leaves more swing, two at each of the middle and rear doors.
+    expect(inward - plug).toBe(4);
+  }, 60_000);
+
   test("the speed slider sets how fast the stop plays, 3\u00d7 to begin with", async () => {
     const { page, errors } = await tab();
     await page.goto(pathToFileURL(PAGE).href, { waitUntil: "load" });

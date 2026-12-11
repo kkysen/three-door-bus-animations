@@ -57,7 +57,10 @@ const VERSION_CODES: Record<Version, string> = {
   split: "s",
 };
 
-/** `s` as a URL's `b` value: `bus.onBoard.alighting.boarding.fare.crowding`, e.g. `xd40.20.20.20.off.c`. */
+/**
+ * `s` as a URL's `b` value: `bus.onBoard.alighting.boarding.fare.crowding`, e.g. `xd40.20.20.20.off.c`,
+ * then the doors' configuration if it is not the bus's first: `urbino.20.20.20.off.c.inward`.
+ */
 export function formatBus(s: Scenario): string {
   const fare =
     s.fare.policy === "offboard"
@@ -72,6 +75,7 @@ export function formatBus(s: Scenario): string {
     s.boarding,
     fare,
     VERSION_CODES[s.version],
+    ...(s.doors === BUSES[s.bus].doorSets[0]?.id ? [] : [s.doors]),
   ].join(".");
 }
 
@@ -85,7 +89,8 @@ function decode<K extends string>(
 
 /** A URL's `b` value as a scenario, each field missing or not understood taking its default, its riders clamped. */
 export function parseBus(value: string): Scenario {
-  const [bus, onBoard, alighting, boarding, fare, version] = value.split(".");
+  const [bus, onBoard, alighting, boarding, fare, version, doors] =
+    value.split(".");
   const key = bus !== undefined && isBusKey(bus) ? bus : "xd40";
   const base = scenarioOf(key, decode(VERSION_CODES, version) ?? "split");
   const count = (v: string | undefined, d: number): number =>
@@ -93,8 +98,10 @@ export function parseBus(value: string): Scenario {
   const method = fare?.startsWith("front-")
     ? decode(METHOD_CODES, fare.slice("front-".length))
     : undefined;
+  const set = BUSES[key].doorSets.find((d) => d.id === doors);
   return clampRiders({
     ...base,
+    doors: set?.id ?? base.doors,
     onBoard: count(onBoard, base.onBoard),
     alighting: count(alighting, base.alighting),
     boarding: count(boarding, base.boarding),

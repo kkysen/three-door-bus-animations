@@ -215,6 +215,7 @@ describe("loads", () => {
             boarding,
             version,
             fare: { policy: "offboard" },
+            doors: scenarioOf(key, version).doors,
           }).map((d) => ({
             off: d.reduce((n, l) => n + l.off, 0),
             on: d.reduce((n, l) => n + l.on, 0),
@@ -256,6 +257,7 @@ describe("loads", () => {
           boarding,
           version,
           fare: { policy: "offboard" },
+          doors: scenarioOf(key, version).doors,
         });
         return {
           off: doors.map((d) => d.reduce((n, l) => n + l.off, 0)),
@@ -323,6 +325,7 @@ describe("loads", () => {
           boarding,
           version,
           fare: { policy: "offboard" },
+          doors: scenarioOf(key, version).doors,
         };
         expect(dwellOf(s)).toBeGreaterThanOrEqual(0);
         expect(simulate(s, endOf([s])).tracks.length).toBe(
@@ -411,6 +414,7 @@ describe("two-way flow", () => {
     boarding,
     version: "conservative",
     fare,
+    doors: scenarioOf(bus, "conservative").doors,
   });
   const starts = (tracks: Track[]): number[] => tracks.map((t) => t.start);
 
@@ -839,6 +843,7 @@ describe("fare policies", () => {
     boarding,
     version,
     fare,
+    doors: scenarioOf(bus, version).doors,
   });
 
   test("Exhibit 6-4's boarding times", () => {
@@ -1015,7 +1020,15 @@ describe("riders on board", () => {
     boarding: number,
     fare: Fare,
     version: Version = "conservative",
-  ): Scenario => ({ bus, onBoard, alighting, boarding, version, fare });
+  ): Scenario => ({
+    bus,
+    onBoard,
+    alighting,
+    boarding,
+    version,
+    fare,
+    doors: scenarioOf(bus, version).doors,
+  });
 
   test("each bus's capacity is its seats and standing spots, as its source gives them", () => {
     // Altoona's report on bus 1211-P (p. 5): 36 seats with the driver's, 6 of them folding, and 45 standing.
@@ -1221,6 +1234,7 @@ describe("crowds waiting to board", () => {
         alighting,
         boarding,
         version,
+        doors: scenarioOf(key, version).doors,
         fare,
       };
     });

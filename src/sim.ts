@@ -54,6 +54,14 @@ export interface Door {
   front: boolean; // alighting is slower at the front door
 }
 
+/** One way a bus's doors can be built, as orders of the same bus differ: its door types front to rear. */
+export interface DoorSet {
+  /** Its code in a URL. */
+  id: string;
+  label: string;
+  types: DoorType[];
+}
+
 export interface Seat extends Point {
   side: boolean; // facing the aisle rather than forward
 }
@@ -81,7 +89,10 @@ export interface Bus {
   width: number;
   frontAxle: number;
   rearAxle: number;
+  /** The doors as the first of `doorSets` builds them. */
   doors: Door[];
+  /** The door configurations the bus comes in, the first its default. */
+  doorSets: DoorSet[];
   seats: Seat[];
   zones: Zone[];
   /** Standing places, from the bus's source. */
@@ -116,6 +127,7 @@ const URBINO_W = 2.55;
 // (https://www.solarisbus.com/public/assets/content/pojazdy/2024/Solaris_Urbiono_18_electric_omnibusspiegel.pdf),
 // so the front door is inward and the middle and rear are plug sliding, two leaves each.
 // No Urbino 12 source states it.
+// Some Urbino orders have all three doors inward (Vancouver's Trollino 12, for one), which is the second configuration.
 const URBINO_DOORS: Door[] = [
   { x: 1.114, w: 1.23, type: "inward", leaves: 2, channels: 2, front: true },
   { x: 6.28, w: 1.23, type: "plug", leaves: 2, channels: 2, front: false },
@@ -143,6 +155,20 @@ export const BUSES: Record<BusKey, Bus> = {
     // Rear: a Vapor swing door ("Vapor Air Open Spring"), two leaves swinging outward.
     // The outward direction is from indirect sources only: Vapor's brochure says swing doors
     // "may protrude outside vehicle", and Mass Transit says they are "commonly applied to the rear, exit door of transit buses".
+    // The second configuration has both doors slide-glide: another Xcelsior order's operator manual lists
+    // "Exit Door Vapor slide glide" (https://www.longwoodcollective.org/system/files/downloads/1.1-operator_manual.pdf, Feb 2014 XD40).
+    doorSets: [
+      {
+        id: "ny",
+        label: "New York",
+        types: ["inward", "outward"],
+      },
+      {
+        id: "glide",
+        label: "Both slide-glide",
+        types: ["inward", "inward"],
+      },
+    ],
     doors: [
       {
         x: 0.79,
@@ -195,6 +221,18 @@ export const BUSES: Record<BusKey, Bus> = {
     frontAxle: 2.7,
     rearAxle: 2.7 + 5.9,
     doors: URBINO_DOORS,
+    doorSets: [
+      {
+        id: "plug",
+        label: "Plug middle and rear",
+        types: ["inward", "plug", "plug"],
+      },
+      {
+        id: "inward",
+        label: "All inward",
+        types: ["inward", "inward", "inward"],
+      },
+    ],
     // Solaris's UITP 2023 sheet gives 21 seats and "Up to 77" passengers, without saying whether 77 counts the driver
     // or how it splits between seats and standing; the 56 standing is our subtraction, 77 - 21.
     // No source shows where the seats are, so these places are ours, in the usual Urbino 12 arrangement:
@@ -281,6 +319,15 @@ export interface Scenario {
   /** Ignored by the `front` fare policy. */
   version: Version;
   fare: Fare;
+  /** The `id` of the bus's door configuration; one the bus lacks means its first. */
+  doors: string;
+}
+
+/** The doors `s`'s bus has in its chosen configuration. */
+export function doorsOf(s: Scenario): Door[] {
+  const bus = BUSES[s.bus];
+  const set = bus.doorSets.find((d) => d.id === s.doors) ?? bus.doorSets[0];
+  return bus.doors.map((d, i) => ({ ...d, type: set?.types[i] ?? d.type }));
 }
 
 /** The stop the page and the exports draw: 20 riders off and 20 on, nobody else aboard, fares paid off the bus. */
@@ -293,6 +340,7 @@ export function scenarioOf(bus: BusKey, version: Version): Scenario {
     boarding: 20,
     version,
     fare: { policy: "offboard" },
+    doors: BUSES[bus].doorSets[0]?.id ?? "",
   };
 }
 
@@ -812,7 +860,7 @@ export function endOf(scenarios: Scenario[]): number {
 export function simulate(scenario: Scenario, end: number): Run {
   checkRiders(scenario);
   const key = scenario.bus;
-  const bus = BUSES[key];
+  const bus = { ...BUSES[key], doors: doorsOf(scenario) };
   const { loads, service } = serviceOf(scenario);
   const W = bus.width;
   const L = bus.length;
