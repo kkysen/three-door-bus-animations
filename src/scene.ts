@@ -474,16 +474,15 @@ export function busScene(
       },
       g,
     );
-    // Two leaves that slide shut across the opening when the stop is over.
+    // Two leaves that close across the opening when the stop is over, each as its door type does.
     [-1, 1].forEach((s, si) => {
       leaves.push(
         el(
           "rect",
           {
             id: `${key}-leaf-${di}-${si}`,
-            ...leaf(d, s, 0),
-            y: m(W - 0.07),
-            height: m(0.14),
+            ...leafRect(d, s, W),
+            transform: leafTransform(leaf(d, s, 0, W)),
             fill: COLORS.navy,
           },
           g,
@@ -498,18 +497,94 @@ export function busScene(
   return { svg, bus: g, ghost, leaves, riders, layer };
 }
 
-/** A door leaf from the side `s` of door `d`, `shut` of the way across its half of the opening, in SVG units. */
-function leaf(d: Door, s: number, shut: number): LeafState {
-  const width = (d.w / 2) * shut;
+/** How thick a door leaf is, m. */
+const LEAF_T = 0.14;
+/** The share of a plug door's opening spent moving its leaves out, before they slide. */
+const PLUG_OUT = 0.3;
+
+/** A door leaf's rectangle when shut, from the side `s` of door `d` in a bus `W` m wide, in SVG units. */
+export function leafRect(
+  d: Door,
+  s: number,
+  W: number,
+): { x: number; y: number; width: number; height: number } {
   return {
-    x: m(s < 0 ? d.x - d.w / 2 : d.x + d.w / 2 - width),
-    width: m(width),
+    x: m(s < 0 ? d.x - d.w / 2 : d.x),
+    y: m(W - LEAF_T / 2),
+    width: m(d.w / 2),
+    height: m(LEAF_T),
   };
 }
 
+/** A door leaf's transform: a rotation about a hinge, `rotate` as `[degrees, x, y]`, or a slide, `translate` as `[x, y]`. */
 export interface LeafState {
-  x: number;
-  width: number;
+  kind: "rotate" | "translate";
+  values: number[];
+}
+
+/**
+ * Where the leaf on the side `s` of door `d` is when the door is `shut` of the way shut, from 0 open to 1 shut,
+ * in a bus `W` m wide, in SVG units. Seen from above, with the street at y = 0 and the curb at `W`:
+ * an inward door swings its leaf from its hinge at the opening's edge half a turn into the bus,
+ * to lie along the wall inside; an outward one swings a quarter turn out of it;
+ * a plug door moves its leaf out, then slides it along the outside of the body, away from the opening.
+ */
+function leaf(d: Door, s: number, shut: number, W: number): LeafState {
+  const open = 1 - shut;
+  const hinge = s < 0 ? d.x - d.w / 2 : d.x + d.w / 2;
+  if (d.type === "plug") {
+    const out = Math.min(1, open / PLUG_OUT) * LEAF_T;
+    const slide =
+      Math.max(0, (open - PLUG_OUT) / (1 - PLUG_OUT)) * (d.w / 2 + 0.02);
+    return { kind: "translate", values: [m(s * slide), m(out)] };
+  }
+  const inward = d.type === "inward";
+  // Inward, about the leaf's inner face, so it lies inside the wall once it has swung.
+  const pivotY = inward ? W - LEAF_T / 2 : W;
+  const turn = inward ? 180 : 90;
+  return {
+    kind: "rotate",
+    values: [s * (inward ? 1 : -1) * turn * open, m(hinge), m(pivotY)],
+  };
+}
+
+/** The SVG transform that draws a leaf as `l`. */
+export const leafTransform = (l: LeafState): string =>
+  `${l.kind}(${l.values.map((v) => +v.toFixed(2)).join(" ")})`;
+
+/** The box, `x0` to `x1` and `y0` to `y1`, that a leaf's rectangle `r` fills when drawn as `l`. */
+export function leafBox(
+  r: { x: number; y: number; width: number; height: number },
+  l: LeafState,
+): { x0: number; x1: number; y0: number; y1: number } {
+  const corners = [
+    [r.x, r.y],
+    [r.x + r.width, r.y],
+    [r.x, r.y + r.height],
+    [r.x + r.width, r.y + r.height],
+  ].map(([x, y]) => {
+    if (l.kind === "translate")
+      return [
+        (x as number) + (l.values[0] as number),
+        (y as number) + (l.values[1] as number),
+      ];
+    const [deg, cx, cy] = l.values as [number, number, number];
+    const a = (deg * Math.PI) / 180;
+    const dx = (x as number) - cx;
+    const dy = (y as number) - cy;
+    return [
+      cx + dx * Math.cos(a) - dy * Math.sin(a),
+      cy + dx * Math.sin(a) + dy * Math.cos(a),
+    ];
+  });
+  const xs = corners.map((c) => c[0] as number);
+  const ys = corners.map((c) => c[1] as number);
+  return {
+    x0: Math.min(...xs),
+    x1: Math.max(...xs),
+    y0: Math.min(...ys),
+    y1: Math.max(...ys),
+  };
 }
 
 /** A rider drawn at `x`, `y` in SVG units, turned `deg` degrees. */
@@ -543,7 +618,10 @@ export function busState(run: Run, t: number, arrival?: Arrival): BusState {
     busX: -m(drive) + m(away),
     // The outline fades in over the bus's first 1.5 m, as the bus uncovers it.
     ghost: Math.min(1, drive / 1.5),
-    leaves: run.bus.doors.flatMap((d) => [leaf(d, -1, shut), leaf(d, 1, shut)]),
+    leaves: run.bus.doors.flatMap((d) => [
+      leaf(d, -1, shut, run.bus.width),
+      leaf(d, 1, shut, run.bus.width),
+    ]),
     riders: run.tracks.map((_, i) => {
       const p = poseAt(run, i, t);
       // Everyone but the riders getting on is on the bus, so they come in with it.
@@ -576,7 +654,7 @@ export function busFrame(run: Run, t: number, arrival?: Arrival): BusFrame {
   return {
     bus: { transform: `translate(${s.busX} 0)` },
     ghost: { opacity: +s.ghost.toFixed(2) },
-    leaves: s.leaves.map((l) => ({ x: l.x, width: l.width })),
+    leaves: s.leaves.map((l) => ({ transform: leafTransform(l) })),
     riders: s.riders.map(riderAttrs),
   };
 }

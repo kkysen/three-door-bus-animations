@@ -37,9 +37,19 @@ export interface Point {
   y: number;
 }
 
+/**
+ * How a door's leaves open, seen from above:
+ * `inward` swings each leaf into the bus (a door that glides or swings in),
+ * `outward` swings each leaf out of the bus,
+ * `plug` moves each leaf out a little, then slides it along the outside of the body.
+ */
+export type DoorType = "inward" | "outward" | "plug";
+
 export interface Door {
   x: number; // center, m from the front
   w: number; // clear width, m
+  type: DoorType;
+  leaves: 2; // each meets the other in the middle when shut
   channels: number;
   front: boolean; // alighting is slower at the front door
 }
@@ -101,10 +111,15 @@ const URBINO_W = 2.55;
 // a drawing without dimensions whose length, wheelbase, and overhangs match the 2023 electric's technical data
 // (Solaris, UITP 2023: 12,000 mm long, 5,900 mm wheelbase, 2,700 and 3,400 mm overhangs, doors "2-2-2") within 11 mm:
 // 1,416 px long, so 8.475 mm/px, with the door frames' centers 131.5, 741, and 1,220.5 px behind the front.
+// Door types: borrowed from Solaris's own sheet for the same generation's Urbino 18 electric,
+// "Door type 1st - IG (Inward Gliding) / 2nd - 4th PS (Plug Sliding)"
+// (https://www.solarisbus.com/public/assets/content/pojazdy/2024/Solaris_Urbiono_18_electric_omnibusspiegel.pdf),
+// so the front door is inward and the middle and rear are plug sliding, two leaves each.
+// No Urbino 12 source states it.
 const URBINO_DOORS: Door[] = [
-  { x: 1.114, w: 1.23, channels: 2, front: true },
-  { x: 6.28, w: 1.23, channels: 2, front: false },
-  { x: 10.344, w: 1.23, channels: 2, front: false },
+  { x: 1.114, w: 1.23, type: "inward", leaves: 2, channels: 2, front: true },
+  { x: 6.28, w: 1.23, type: "plug", leaves: 2, channels: 2, front: false },
+  { x: 10.344, w: 1.23, type: "plug", leaves: 2, channels: 2, front: false },
 ];
 
 export const BUSES: Record<BusKey, Bus> = {
@@ -123,9 +138,28 @@ export const BUSES: Record<BusKey, Bus> = {
     width: XD40_W,
     frontAxle: 2.184,
     rearAxle: 2.184 + 7.195,
+    // Clear widths from the Altoona report's vehicle data, "33.7 x 77.6" and "31.4 x 75.8" in.
+    // Front: "Vapor Slide Glide", two leaves that swing and slide into the bus.
+    // Rear: a Vapor swing door ("Vapor Air Open Spring"), two leaves swinging outward.
+    // The outward direction is from indirect sources only: Vapor's brochure says swing doors
+    // "may protrude outside vehicle", and Mass Transit says they are "commonly applied to the rear, exit door of transit buses".
     doors: [
-      { x: 0.79, w: 0.856, channels: 1, front: true },
-      { x: 7.79, w: 0.798, channels: 1, front: false },
+      {
+        x: 0.79,
+        w: 0.856,
+        type: "inward",
+        leaves: 2,
+        channels: 1,
+        front: true,
+      },
+      {
+        x: 7.79,
+        w: 0.798,
+        type: "outward",
+        leaves: 2,
+        channels: 1,
+        front: false,
+      },
     ],
     seats: [
       ...pairs([10.96, 10.17, 9.57, 8.74, 7.96], [0.32, 0.77]),

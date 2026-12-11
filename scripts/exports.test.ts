@@ -310,7 +310,16 @@ describe("the bus stop page's buses", () => {
         return Number(/translate\((-?[\d.]+)/.exec(tf)?.[1]);
       };
       const leaves = (): Promise<number> =>
-        page.locator("svg [id$='-bus'] rect[width='0']").count();
+        page.$$eval(
+          "svg [id$='-bus'] rect[id*='-leaf-']",
+          (rs) =>
+            rs.filter(
+              (r) =>
+                !/^(rotate\(0 |translate\(0 0\))/.test(
+                  r.getAttribute("transform") ?? "",
+                ),
+            ).length,
+        );
       expect(await shift("0")).toBeGreaterThan(100);
       expect(await page.locator(".bus .clock").first().textContent()).toMatch(
         /^0\.0 of/,

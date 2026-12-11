@@ -1,6 +1,15 @@
-import { expect, test } from "bun:test";
-import { busState, m } from "./scene.ts";
-import { endOf, scenarioOf, simulate } from "./sim.ts";
+import { describe, expect, test } from "bun:test";
+import { animateBusPlan, PAUSE } from "./export.ts";
+import {
+  busScene,
+  busState,
+  type El,
+  leafBox,
+  leafRect,
+  type LeafState,
+  m,
+} from "./scene.ts";
+import { DOOR_CLOSE, DT, endOf, scenarioOf, simulate } from "./sim.ts";
 
 test("everyone aboard comes in with the bus as it pulls in, and riders waiting to board stay put", () => {
   const s = { ...scenarioOf("xd40", "split"), onBoard: 40 };
@@ -13,5 +22,98 @@ test("everyone aboard comes in with the bus as it pulls in, and riders waiting t
   run.tracks.forEach((track, i) => {
     const dx = (coming.riders[i]?.x ?? NaN) - (parked.riders[i]?.x ?? NaN);
     expect(dx).toBeCloseTo(track.kind === "on" ? 0 : m(away), 1);
+  });
+});
+
+describe.each(["xd40", "urbino"] as const)("%s's door leaves", (key) => {
+  const s = scenarioOf(key, "split");
+  const run = simulate(s, endOf([s]));
+  const W = run.bus.width;
+  const wall = m(W);
+  const slack = 0.05;
+
+  /** Each leaf's box at `shut`, with its door. */
+  const boxes = (shut: number) => {
+    // `doorsShutAt` is 0 until the dwell ends and 1 once the doors have closed, so sample at those moments.
+    const t = shut === 1 ? run.dwell + 10 : 0;
+    const state = busState(run, t);
+    return run.bus.doors.flatMap((d, di) =>
+      [-1, 1].map((side, si) => {
+        const l = state.leaves[di * 2 + si] as LeafState;
+        return { d, side, box: leafBox(leafRect(d, side, W), l) };
+      }),
+    );
+  };
+
+  test("lie inside the body when an inward door is open, and outside it otherwise", () => {
+    expect(run.bus.doors.map((d) => d.type).length).toBeGreaterThan(0);
+    for (const { d, box } of boxes(0)) {
+      if (d.type === "inward") expect(box.y1).toBeLessThanOrEqual(wall + slack);
+      else expect(box.y0).toBeGreaterThanOrEqual(wall - slack);
+      // Clear of the opening, along the wall, for the leaves that slide.
+      if (d.type === "plug") {
+        const lo = m(d.x - d.w / 2);
+        const hi = m(d.x + d.w / 2);
+        expect(box.x1 <= lo + slack || box.x0 >= hi - slack).toBe(true);
+      }
+    }
+  });
+
+  test("lie flush across the opening when shut", () => {
+    for (const { d, side, box } of boxes(1)) {
+      const r = leafRect(d, side, W);
+      expect(box.x0).toBeCloseTo(r.x, 1);
+      expect(box.x1).toBeCloseTo(r.x + r.width, 1);
+      expect(box.y0).toBeCloseTo(m(W - 0.07), 1);
+      expect(box.y1).toBeCloseTo(m(W + 0.07), 1);
+    }
+  });
+
+  test("are drawn in the exported SVG as the page draws them, at a few times", () => {
+    const scene = busScene(run, "test", key);
+    const end = endOf([s]);
+    const clock = {
+      times: Array.from({ length: Math.round(end / DT) + 1 }, (_, k) => k * DT),
+      dur: end + PAUSE,
+    };
+    const stateAt = (t: number) => busState(run, t);
+    animateBusPlan(
+      scene,
+      run,
+      clock,
+      clock.times.map(stateAt),
+      stateAt(end),
+      10,
+    );
+    scene.leaves.forEach((leaf, i) => {
+      const anim = leaf.children.find(
+        (c): c is El => typeof c !== "string" && c.tag === "animateTransform",
+      ) as El;
+      expect(anim).toBeDefined();
+      expect(anim.attrs.type).toBe(stateAt(0).leaves[i]?.kind);
+      const keys = String(anim.attrs.keyTimes).split(";").map(Number);
+      const vals = String(anim.attrs.values)
+        .split(";")
+        .map((v) => v.split(" ").map(Number));
+      for (const t of [
+        0,
+        run.dwell,
+        run.dwell + DOOR_CLOSE * 0.3,
+        run.dwell + DOOR_CLOSE * 0.6,
+        end,
+      ]) {
+        const at = t / clock.dur;
+        let k = keys.findIndex((x) => x >= at);
+        if (k < 0) k = keys.length - 1;
+        const k0 = Math.max(0, k - 1);
+        const span = (keys[k] as number) - (keys[k0] as number);
+        const f = span === 0 ? 1 : (at - (keys[k0] as number)) / span;
+        const want = stateAt(t).leaves[i]?.values as number[];
+        const got = (vals[k0] as number[]).map(
+          (v, d) => v + (((vals[k] as number[])[d] as number) - v) * f,
+        );
+        got.forEach((v, d) => expect(v).toBeCloseTo(want[d] as number, 0));
+      }
+    });
   });
 });

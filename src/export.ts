@@ -12,6 +12,7 @@ import {
   type El,
   el,
   FONT,
+  leafTransform,
   m,
   PLAN_LABEL,
   planHeight,
@@ -159,16 +160,15 @@ export function animateBusPlan(
   scene.leaves.forEach((leaf, i) => {
     const at = still.leaves[i];
     if (at === undefined) return;
-    leaf.attrs.x = num(at.x, 2);
-    leaf.attrs.width = num(at.width, 2);
-    for (const key of ["x", "width"] as const) {
-      animate(leaf, clock, {
-        tag: "animate",
-        attributeName: key,
-        series: states.map((s) => [s.leaves[i]?.[key] ?? 0]),
-        tol: 0.3,
-      });
-    }
+    leaf.attrs.transform = leafTransform(at);
+    animate(leaf, clock, {
+      tag: "animateTransform",
+      attributeName: "transform",
+      type: at.kind,
+      series: states.map((s) => s.leaves[i]?.values ?? at.values),
+      tol: 0.3,
+      digits: 2,
+    });
   });
   scene.riders.forEach((rider, i) => {
     const at = still.riders[i];
