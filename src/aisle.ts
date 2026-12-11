@@ -332,48 +332,82 @@ export class Table {
   }
 
   /**
-   * The smallest delay >= 0 after which `b`, shifted later in time, has no conflict.
-   * Exact: the answer is always a delay that lines up two breakpoints,
-   * puts a breakpoint at exactly the follow gap from the other rider,
-   * or lines up the two riders at a single-file stretch's edge.
-   * Those are tried in order and the first conflict-free one is returned.
+   * Every delay (positive or negative) at which `b`, shifted in time, first lines up with another booking:
+   * two breakpoints together, a breakpoint at exactly the follow gap from the other rider,
+   * or the two riders together at a single-file stretch's edge.
+   * A conflict-free shift is always one of these or the ends of `b`'s clear range.
    */
-  earliestFree(b: Booking): number {
-    if (this.conflicts(b).length === 0) return 0;
-    const cands = new Set<number>();
-    const add = (d: number) => {
-      if (d > EPS) cands.add(d);
-    };
+  private shiftCandidates(b: Booking): number[] {
+    const out: number[] = [];
     const reach = FOLLOW_GAP + 2 * HALF_DEPTH;
     const edges = this.singles.flatMap((s) => [
       s.x0 - HALF_DEPTH,
       s.x1 + HALF_DEPTH,
     ]);
-    const bStart = startOf(b);
     for (const o of this.bookings) {
       if (o.rider === b.rider) continue;
-      for (const pb of b.points) for (const po of o.points) add(po.t - pb.t);
+      for (const pb of b.points) for (const po of o.points) out.push(po.t - pb.t);
       for (const po of o.points) {
         for (const sign of [-1, 1]) {
-          for (const tb of timesAt(b, po.x + sign * reach)) add(po.t - tb);
+          for (const tb of timesAt(b, po.x + sign * reach)) out.push(po.t - tb);
         }
       }
       for (const pb of b.points) {
         for (const sign of [-1, 1]) {
-          for (const to of timesAt(o, pb.x + sign * reach)) add(to - pb.t);
+          for (const to of timesAt(o, pb.x + sign * reach)) out.push(to - pb.t);
         }
       }
       for (const x of edges) {
         for (const tb of timesAt(b, x)) {
-          for (const to of timesAt(o, x)) add(to - tb);
+          for (const to of timesAt(o, x)) out.push(to - tb);
         }
       }
-      add(endOf(o) - bStart);
+    }
+    return out;
+  }
+
+  /**
+   * The smallest delay >= 0 after which `b`, shifted later in time, has no conflict.
+   * Exact: the answer is always a delay from `shiftCandidates`, or the end of the last booking.
+   * Those are tried in order and the first conflict-free one is returned.
+   */
+  earliestFree(b: Booking): number {
+    if (this.conflicts(b).length === 0) return 0;
+    const bStart = startOf(b);
+    const cands = new Set<number>(
+      this.shiftCandidates(b).filter((d) => d > EPS),
+    );
+    for (const o of this.bookings) {
+      if (o.rider !== b.rider && endOf(o) - bStart > EPS)
+        cands.add(endOf(o) - bStart);
     }
     for (const d of [...cands].sort((m, n) => m - n)) {
       if (this.conflicts(shifted(b, d)).length === 0) return d;
     }
     return Math.max(0, ...this.bookings.map((o) => endOf(o))) - bStart;
+  }
+
+  /**
+   * The smallest advance >= 0 such that `b`, shifted that much earlier in time, has no conflict:
+   * `earliestFree` mirrored in time.
+   * The answer is always an advance from `shiftCandidates`, or the one that ends `b` where the first booking starts.
+   */
+  latestStart(b: Booking): number {
+    if (this.conflicts(b).length === 0) return 0;
+    const bEnd = endOf(b);
+    const cands = new Set<number>(
+      this.shiftCandidates(b)
+        .filter((d) => d < -EPS)
+        .map((d) => -d),
+    );
+    for (const o of this.bookings) {
+      if (o.rider !== b.rider && bEnd - startOf(o) > EPS)
+        cands.add(bEnd - startOf(o));
+    }
+    for (const d of [...cands].sort((m, n) => m - n)) {
+      if (this.conflicts(shifted(b, -d)).length === 0) return d;
+    }
+    return Math.max(0, bEnd - Math.min(...this.bookings.map((o) => startOf(o))));
   }
 }
 
