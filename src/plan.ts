@@ -36,6 +36,18 @@ const BESIDE = 0.4;
 const GRID = 0.01;
 /** How far past the door a rider steps before walking away along the curb, m. */
 const STEP_OUT = 0.5;
+/** How far, m, each rider waiting behind another in a lane stands from the one in front. */
+const WAIT_SPACING = 0.3;
+
+/** A rider's place in a door's well and when they hold it: from `from` (arriving earlier than the booking) to `to` (leaving), s. */
+export interface WaitSpot {
+  lane: number;
+  slot: number;
+  y: number;
+  from: number;
+  to: number;
+}
+
 /** How far past the aisle line, m, the nearest a rider waiting in a door's well stands. */
 const WELL_FROM_AISLE = 0.3;
 /** How fast a rider who has walked off fades out, per second. */
@@ -106,7 +118,7 @@ function timeTo(r: Route, d: number): number {
 export function planned(
   setup: Setup,
   end: number,
-): { tracks: Track[]; table: Table; waits: number[] } {
+): { tracks: Track[]; table: Table; waits: number[]; spots: WaitSpot[] } {
   const bus = setup.bus;
   const W = bus.width;
   const L = bus.length;
@@ -161,6 +173,7 @@ export function planned(
   const routeOf = (
     p: RiderSetup,
     mode: "plain" | "toWait" | "fromWait",
+    slot = 0,
   ): Route => {
     const lane = setup.lanes[p.lane];
     if (lane === undefined) throw new Error(`no lane ${p.lane}`);
@@ -168,7 +181,12 @@ export function planned(
     const out = 1.4 + p.away;
     const room = p.side > 0 ? L + BEHIND - RIDER_REACH - lx : out;
     const reach = Math.min(1, room / out);
-    const wait: Point = { x: lx, y: (aisle + WELL_FROM_AISLE + W) / 2 };
+    const wait: Point = {
+      x: lx,
+      y: (aisle + WELL_FROM_AISLE + W) / 2 - WAIT_SPACING * slot,
+    };
+    if (wait.y < aisle + WELL_FROM_AISLE - 1e-9)
+      throw new Error(`lane ${p.lane} has no place ${slot} in the well`);
     const pts: Point[] = [mode === "fromWait" ? wait : p.home];
     const mark = { aisleFrom: -1, aisleTo: -1, door: -1 };
     const go = (q: Point, name?: keyof typeof mark): void => {
@@ -254,6 +272,7 @@ export function planned(
     opacity: new Float32Array(frames).fill(1),
   }));
   const waits: number[] = [];
+  const spots: WaitSpot[] = [];
 
   const order = setup.riders
     .map((p, i) => ({ p, i }))
@@ -272,22 +291,39 @@ export function planned(
     } else {
       // An earlier booking is in the way: walk in earlier, step off the aisle into the door's well,
       // wait there at rest, and go through the door at the door time.
-      const to = routeOf(p, "toWait");
-      const from = routeOf(p, "fromWait");
-      const leave = p.end - timeTo(from, from.door);
-      let s = Math.min(start, leave - (to.tau[to.tau.length - 1] as number));
-      for (let n = 0; ; n++) {
-        const bk = bookingOf(name, to, s);
-        const advance = table.latestStart(bk);
-        if (advance <= 1e-9) {
-          table.book(bk);
-          break;
+      // Riders in one lane wait in a column: the next place back from the door
+      // is the first one no earlier waiter there holds at an overlapping time.
+      let slot = 0;
+      let to: Route;
+      let from: Route;
+      let leave: number;
+      let s: number;
+      let bk: Booking;
+      for (;; slot++) {
+        to = routeOf(p, "toWait", slot);
+        from = routeOf(p, "fromWait", slot);
+        leave = p.end - timeTo(from, from.door);
+        s = Math.min(start, leave - (to.tau[to.tau.length - 1] as number));
+        for (let n = 0; ; n++) {
+          bk = bookingOf(name, to, s);
+          const advance = table.latestStart(bk);
+          if (advance <= 1e-9) break;
+          if (n > 50) throw new Error(`rider ${i} finds no clear start`);
+          s -= advance;
         }
-        if (n > 50) throw new Error(`rider ${i} finds no clear start`);
-        s -= advance;
+        const [mine, till] = [s, leave];
+        if (
+          !spots.some(
+            (o) => o.lane === p.lane && o.slot === slot && o.from < till && mine < o.to,
+          )
+        )
+          break;
       }
+      table.book(bk);
       pieces.push({ r: to, start: s }, { r: from, start: leave });
       waits.push(leave - (s + (to.tau[to.tau.length - 1] as number)));
+      const spot = to.pts[to.pts.length - 1] as Point;
+      spots.push({ lane: p.lane, slot, y: spot.y, from: s, to: leave });
     }
 
     const tr = tracks[i] as Track;
@@ -330,7 +366,7 @@ export function planned(
       );
     }
   }
-  return { tracks, table, waits };
+  return { tracks, table, waits, spots };
 }
 
 export function plan(setup: Setup, end: number): Track[] {

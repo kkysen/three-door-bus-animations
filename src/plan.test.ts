@@ -69,13 +69,19 @@ describe("plan", () => {
       for (const s of scenarios(key)) {
         const label = `${name(s.fare)} ${s.version} ${s.onBoard}/${s.alighting}`;
         const setup = setupOf(s);
-        const { tracks, table } = planned(setup, dwellOf(s) + TAIL);
+        const { tracks, table, spots } = planned(setup, dwellOf(s) + TAIL);
         const W = setup.bus.width;
         expect(tracks.length).toBe(setup.riders.length);
 
         // (a) No booking conflicts with any other (standers never conflict with each other).
         for (const b of table.all())
           expect(table.conflicts(b), `${label} ${b.rider}`).toEqual([]);
+
+        // (d) Riders in one lane never wait at the same point at overlapping times.
+        for (const [a, o] of spots.entries())
+          for (const q of spots.slice(a + 1))
+            if (o.lane === q.lane && o.from < q.to && q.from < o.to)
+              expect(Math.abs(o.y - q.y), `${label} lane ${o.lane}`).toBeGreaterThan(1e-6);
 
         setup.riders.forEach((p, i) => {
           if (p.kind !== "off") return;
