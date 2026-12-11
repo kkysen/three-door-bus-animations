@@ -41,9 +41,10 @@ export interface Point {
  * How a door's leaves open, seen from above:
  * `inward` swings each leaf into the bus (a door that glides or swings in),
  * `outward` swings each leaf out of the bus,
- * `plug` moves each leaf out a little, then slides it along the outside of the body.
+ * `plug` moves each leaf out a little, then slides it along the outside of the body,
+ * `pocket` slides each leaf straight along into the wall (no bus here has one yet).
  */
-export type DoorType = "inward" | "outward" | "plug";
+export type DoorType = "inward" | "outward" | "plug" | "pocket";
 
 export interface Door {
   x: number; // center, m from the front

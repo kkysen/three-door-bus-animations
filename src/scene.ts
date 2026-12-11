@@ -527,11 +527,16 @@ export interface LeafState {
  * in a bus `W` m wide, in SVG units. Seen from above, with the street at y = 0 and the curb at `W`:
  * an inward door swings its leaf from its hinge at the opening's edge a quarter turn into the bus,
  * to stand along the side of the door's way in, across the bus; an outward one swings a quarter turn out of it;
- * a plug door moves its leaf out, then slides it along the outside of the body, away from the opening.
+ * a plug door moves its leaf out, then slides it along the outside of the body, away from the opening;
+ * a pocket door slides its leaf straight along into the wall, away from the opening.
  */
 function leaf(d: Door, s: number, shut: number, W: number): LeafState {
   const open = 1 - shut;
   const hinge = s < 0 ? d.x - d.w / 2 : d.x + d.w / 2;
+  if (d.type === "pocket") {
+    const slide = open * (d.w / 2 + 0.02);
+    return { kind: "translate", values: [m(s * slide), 0] };
+  }
   if (d.type === "plug") {
     const out = Math.min(1, open / PLUG_OUT) * LEAF_T;
     const slide =

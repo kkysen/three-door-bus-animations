@@ -59,6 +59,28 @@ describe.each(["xd40", "urbino"] as const)("%s's door leaves", (key) => {
     }
   });
 
+  test("slide into the wall, clear of the opening, as pocket doors", () => {
+    const pocket = {
+      ...run,
+      bus: {
+        ...run.bus,
+        doors: run.bus.doors.map((d) => ({ ...d, type: "pocket" as const })),
+      },
+    };
+    const state = busState(pocket, 0);
+    pocket.bus.doors.forEach((d, di) =>
+      [-1, 1].forEach((side, si) => {
+        const l = state.leaves[di * 2 + si] as LeafState;
+        const box = leafBox(leafRect(d, side, W), l);
+        expect(box.y0).toBeCloseTo(m(W - 0.07), 1);
+        expect(box.y1).toBeCloseTo(m(W + 0.07), 1);
+        const lo = m(d.x - d.w / 2);
+        const hi = m(d.x + d.w / 2);
+        expect(box.x1 <= lo + slack || box.x0 >= hi - slack).toBe(true);
+      }),
+    );
+  });
+
   test("lie flush across the opening when shut", () => {
     for (const { d, side, box } of boxes(1)) {
       const r = leafRect(d, side, W);
