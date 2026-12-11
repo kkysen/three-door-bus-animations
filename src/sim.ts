@@ -578,6 +578,10 @@ interface ChannelService extends ChannelLoad {
   offStarts: number[];
   /** Seconds after the doors open at which each boarding rider, in order, starts. */
   onStarts: number[];
+  /** When each rider getting off, in order, is through: the end of their turn. */
+  offEnds: number[];
+  /** When each boarding rider, in order, is through. */
+  onEnds: number[];
   /** When its last rider is through. */
   end: number;
 }
@@ -676,6 +680,8 @@ function serveDoor(
       on: ons.length,
       offStarts: offs.map((t) => t.start),
       onStarts: ons.map((t) => t.start),
+      offEnds: offs.map(endOfTurn),
+      onEnds: ons.map(endOfTurn),
       end: row.length === 0 ? 0 : endOfTurn(row[row.length - 1] as Turn),
     };
   });
@@ -788,6 +794,8 @@ interface Lane {
   offStarts: number[];
   /** When each rider getting on, in order, starts. */
   onStarts: number[];
+  offEnds: number[];
+  onEnds: number[];
   /** Where the columns of its crowd waiting to board stand, m from the front, in the order they are served. */
   cols: number[];
 }
@@ -800,10 +808,58 @@ interface Start extends Point {
 
 type Phase = "wait" | "go";
 
+/** A door channel's lane: the door, and where along the bus its riders go through it. */
+export interface LaneSetup {
+  door: Door;
+  laneX: number;
+}
+
+/**
+ * One rider as a stop starts, with no motion: who they are, which door channel they use and when, and where they go.
+ * Riders who stay have no lane (`lane` -1) and keep their `home`, which is also their `dest`.
+ */
+export interface RiderSetup {
+  kind: RiderKind;
+  /** Index into `Setup.lanes`, or -1 for a rider who stays. */
+  lane: number;
+  /** Place in the boarding queue, for a rider getting on; 0 otherwise. */
+  k: number;
+  /** Where they are as the stop starts: a seat, a standing place, or a spot in a crowd on the sidewalk. */
+  home: Point;
+  /** Where they end: a seat or standing place aboard, or `home` for a rider getting off or staying. */
+  dest: Point;
+  /** When their turn in the door channel starts, s; 0 for a rider who stays. */
+  start: number;
+  /** When their turn ends and they are through the door, s; 0 for a rider who stays. */
+  end: number;
+  /** Their heading as the stop starts. */
+  heading: number;
+  /** m a rider getting off walks along the curb, past the 1.4 m every one does. */
+  away: number;
+  /** Which way along the curb a rider getting off steps aside: -1 toward the front, 1 toward the back. */
+  side: number;
+  /** For a rider getting on, their column in the crowd waiting to board; 0 otherwise. */
+  col: number;
+  /** For a rider getting on, where they stand in the crowd with `n` riders ahead of them in their column, at index `n`. */
+  queue: Point[];
+}
+
+/** A stop's riders as it starts, in the order their tracks come in a `Run`. */
+export interface Setup {
+  scenario: Scenario;
+  bus: Bus;
+  lanes: LaneSetup[];
+  riders: RiderSetup[];
+}
+
+/** A rider getting on or off as `simulate` moves them, frame by frame. */
 interface Rider {
   kind: RiderKind;
-  lane: Lane;
+  lane: number;
+  laneX: number;
   k: number; // place in the boarding queue
+  col: number; // column in the boarding crowd
+  queue: Point[];
   home: Point;
   dest: Point;
   start: number;
@@ -864,7 +920,11 @@ export function endOf(scenarios: Scenario[]): number {
   return Math.max(...scenarios.map(dwellOf)) + TAIL;
 }
 
-export function simulate(scenario: Scenario, end: number): Run {
+/**
+ * Who is on the bus and at the stop as it starts, where each is, which door channel each uses and when,
+ * and where each ends up: everything about a stop but the motion.
+ */
+export function setupOf(scenario: Scenario): Setup {
   checkRiders(scenario);
   const key = scenario.bus;
   const bus = { ...BUSES[key], doors: doorsOf(scenario) };
@@ -893,6 +953,8 @@ export function simulate(scenario: Scenario, end: number): Run {
         off: [],
         offStarts,
         onStarts,
+        offEnds: ch?.offEnds ?? [],
+        onEnds: ch?.onEnds ?? [],
         cols: [],
       });
     }
@@ -1076,7 +1138,7 @@ export function simulate(scenario: Scenario, end: number): Run {
 
   const onSpot = (p: Point): boolean =>
     ordered.some((s) => s.x === p.x && s.y === p.y);
-  const riders: Rider[] = [];
+  const riders: RiderSetup[] = [];
   const add = (
     kind: RiderKind,
     lane: Lane,
@@ -1084,33 +1146,25 @@ export function simulate(scenario: Scenario, end: number): Run {
     home: Point,
     dest: Point,
     start: number,
+    end: number,
   ): void => {
     riders.push({
       kind,
-      lane,
+      lane: lanes.indexOf(lane),
       k,
       home,
       dest,
       start,
-      away: 0,
-      side: 1,
-      x: home.x,
-      y: home.y,
-      path: [],
-      phase: "wait",
-      opacity: 1,
+      end,
       heading: onSpot(home)
         ? STAND_HEADING
         : kind === "off"
           ? Math.PI / 2
           : -Math.PI / 2,
-      stuck: 0,
-      speed: 0,
-      face: onSpot(home)
-        ? STAND_HEADING
-        : kind === "off"
-          ? Math.PI / 2
-          : -Math.PI / 2,
+      away: 0,
+      side: 1,
+      col: 0,
+      queue: [],
     });
   };
   // Riders getting off go first at each channel, and leave their seats free for riders getting on,
@@ -1130,7 +1184,15 @@ export function simulate(scenario: Scenario, end: number): Run {
     );
     lane.off.forEach((p, k) => {
       const t = lane.offStarts[k] ?? 0;
-      add("off", lane, 0, { x: p.x, y: p.y }, { x: p.x, y: p.y }, t);
+      add(
+        "off",
+        lane,
+        0,
+        { x: p.x, y: p.y },
+        { x: p.x, y: p.y },
+        t,
+        lane.offEnds[k] ?? t,
+      );
       if (p.seat) open.push({ seat: { x: p.x, y: p.y }, from: t + 1 });
       else if (p.spot) standing.push({ spot: { x: p.x, y: p.y }, from: t + 1 });
     });
@@ -1243,29 +1305,97 @@ export function simulate(scenario: Scenario, end: number): Run {
         queueSpot(lane, k, Math.floor(k / lane.cols.length)),
         dest,
         lane.onStarts[k] ?? t,
+        lane.onEnds[k] ?? lane.onStarts[k] ?? t,
+      );
+      const p = riders[riders.length - 1];
+      if (p === undefined) return;
+      p.col = colOf(lane, k);
+      p.queue = Array.from(
+        { length: Math.floor(k / lane.cols.length) + 1 },
+        (_, row) => queueSpot(lane, k, row),
       );
     });
   }
   for (const p of riders) {
     p.away = p.kind === "off" ? 0.5 + rand() * 0.6 : 0;
     // Off the bus, a rider steps aside along the curb, in front of the riders waiting to board.
-    p.side = p.kind === "off" && p.home.x < p.lane.laneX ? -1 : 1;
+    p.side =
+      p.kind === "off" && p.home.x < (lanes[p.lane]?.laneX ?? p.home.x)
+        ? -1
+        : 1;
   }
+  // Riders who stay keep their places, facing forward, or the aisle in a side-facing seat.
+  const stay = (p: Point, heading: number): RiderSetup => ({
+    kind: "stay",
+    lane: -1,
+    k: 0,
+    home: { x: p.x, y: p.y },
+    dest: { x: p.x, y: p.y },
+    start: 0,
+    end: 0,
+    heading,
+    away: 0,
+    side: 1,
+    col: 0,
+    queue: [],
+  });
+  return {
+    scenario,
+    bus,
+    lanes: lanes.map((l) => ({ door: l.door, laneX: l.laneX })),
+    riders: [
+      ...riders,
+      ...staySeats.map((s) => stay(s, seatHeading(s, aisle))),
+      ...stayStanding.map((p) => stay(p, STAND_HEADING)),
+    ],
+  };
+}
+
+export function simulate(scenario: Scenario, end: number): Run {
+  const setup = setupOf(scenario);
+  const bus = setup.bus;
+  const W = bus.width;
+  const L = bus.length;
+  const aisle = W / 2;
+  const riders: Rider[] = setup.riders
+    .filter((p) => p.kind !== "stay")
+    .map((p) => ({
+      kind: p.kind,
+      lane: p.lane,
+      laneX: setup.lanes[p.lane]?.laneX ?? p.home.x,
+      k: p.k,
+      col: p.col,
+      queue: p.queue,
+      home: p.home,
+      dest: p.dest,
+      start: p.start,
+      away: p.away,
+      side: p.side,
+      x: p.home.x,
+      y: p.home.y,
+      path: [],
+      phase: "wait",
+      opacity: 1,
+      heading: p.heading,
+      stuck: 0,
+      speed: 0,
+      face: p.heading,
+    }));
 
   // Where each waiting rider stands: queued along the aisle or on the sidewalk, in service order.
   const waitTarget = (p: Rider): Point[] => {
     const lane = p.lane;
     if (p.kind === "off") {
-      const dir = Math.sign(p.home.x - lane.laneX) || 1;
+      const dir = Math.sign(p.home.x - p.laneX) || 1;
       const ahead = riders.filter(
         (q) =>
           q.lane === lane &&
           q.kind === "off" &&
           q.phase === "wait" &&
-          (Math.sign(q.home.x - lane.laneX) || 1) === dir &&
+          (Math.sign(q.home.x - q.laneX) || 1) === dir &&
           q.start < p.start,
       ).length;
-      const spot = lane.laneX + dir * 0.5 * (ahead + 1);
+      const spot = p.laneX + dir * 0.5 * (ahead + 1);
       // Until the line in the aisle has moved up past them, riders stay where they are,
       // rather than walk away from the door to the end of it.
       if (dir * (spot - p.home.x) > 0 && p.x === p.home.x && p.y === p.home.y)
@@ -1277,16 +1407,18 @@ export function simulate(scenario: Scenario, end: number): Run {
     }
     // Riders waiting to get on step straight forward as the line moves up, each in its own column,
     // rather than all shuffle across to fill the place of the one gone.
-    const col = colOf(lane, p.k);
     const ahead = riders.filter(
       (q) =>
         q.lane === lane &&
         q.kind === "on" &&
         q.phase === "wait" &&
         q.k < p.k &&
-        colOf(lane, q.k) === col,
+        q.col === p.col,
     ).length;
-    return [queueSpot(lane, p.k, ahead)];
+    const spot = p.queue[ahead];
+    if (spot === undefined)
+      throw new Error(`more riders ahead of rider ${p.k} than rows`);
+    return [spot];
   };
 
   // Whether `q`'s turn came after `p`'s, or at the same moment with `q` listed after `p`:
@@ -1371,8 +1503,8 @@ export function simulate(scenario: Scenario, end: number): Run {
     heading: new Float32Array(frames).fill(heading),
     opacity: new Float32Array(frames).fill(1),
   });
-  for (const s of staySeats) tracks.push(still(s, seatHeading(s, aisle)));
-  for (const p of stayStanding) tracks.push(still(p, STAND_HEADING));
+  for (const p of setup.riders)
+    if (p.kind === "stay") tracks.push(still(p.home, p.heading));
   const record = (i: number): void => {
     riders.forEach((p, j) => {
       const tr = tracks[j] as Track;
@@ -1387,7 +1519,7 @@ export function simulate(scenario: Scenario, end: number): Run {
     const t = i * DT;
     for (const p of riders) {
       if (p.phase === "wait" && t >= p.start) {
-        const lx = p.lane.laneX;
+        const lx = p.laneX;
         // Off the bus, a rider steps aside and walks away along the curb, in front of the crowds waiting to board,
         // but no farther back than the sidewalk drawn behind the bus,
         // so one leaving by the rear door fades out in sight rather than past the drawing's edge.
@@ -1418,8 +1550,7 @@ export function simulate(scenario: Scenario, end: number): Run {
       step(p, DT, WALK * (p.phase === "go" ? 1.6 : 1));
       // Anyone standing in line faces their door.
       if (p.phase === "wait" && p.path.length === 0) {
-        p.face =
-          p.kind === "on" ? -Math.PI / 2 : Math.atan2(0, p.lane.laneX - p.x);
+        p.face = p.kind === "on" ? -Math.PI / 2 : Math.atan2(0, p.laneX - p.x);
       }
       // Whoever has walked to a seat sits facing the way it does.
       if (p.kind === "on" && p.phase === "go" && p.path.length === 0) {
