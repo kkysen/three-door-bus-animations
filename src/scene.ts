@@ -525,8 +525,8 @@ export interface LeafState {
 /**
  * Where the leaf on the side `s` of door `d` is when the door is `shut` of the way shut, from 0 open to 1 shut,
  * in a bus `W` m wide, in SVG units. Seen from above, with the street at y = 0 and the curb at `W`:
- * an inward door swings its leaf from its hinge at the opening's edge half a turn into the bus,
- * to lie along the wall inside; an outward one swings a quarter turn out of it;
+ * an inward door swings its leaf from its hinge at the opening's edge a quarter turn into the bus,
+ * to stand along the side of the door's way in, across the bus; an outward one swings a quarter turn out of it;
  * a plug door moves its leaf out, then slides it along the outside of the body, away from the opening.
  */
 function leaf(d: Door, s: number, shut: number, W: number): LeafState {
@@ -539,12 +539,11 @@ function leaf(d: Door, s: number, shut: number, W: number): LeafState {
     return { kind: "translate", values: [m(s * slide), m(out)] };
   }
   const inward = d.type === "inward";
-  // Inward, about the leaf's inner face, so it lies inside the wall once it has swung.
+  // Inward, about the leaf's inner face, so it stands just inside the opening's edge once it has swung.
   const pivotY = inward ? W - LEAF_T / 2 : W;
-  const turn = inward ? 180 : 90;
   return {
     kind: "rotate",
-    values: [s * (inward ? 1 : -1) * turn * open, m(hinge), m(pivotY)],
+    values: [s * (inward ? 1 : -1) * 90 * open, m(hinge), m(pivotY)],
   };
 }
 
