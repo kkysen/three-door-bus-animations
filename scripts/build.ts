@@ -1,4 +1,4 @@
-// Builds the pages into `dist/`, each with its script and the shared style inlined so the file works on its own:
+// Builds the pages into `dist/`, each with its script and the shared style (both minified) inlined so the file works on its own:
 // `dist/index.html`, `dist/bus-stop/index.html`, and `dist/door-channels/index.html`.
 
 import { mkdir } from "node:fs/promises";
@@ -22,7 +22,19 @@ const PAGES = [
   },
 ];
 
-const css = await Bun.file("pages/common.css").text();
+async function minifyStyle(entry: string): Promise<string> {
+  const result = await Bun.build({ entrypoints: [entry], minify: true });
+  if (!result.success) {
+    for (const log of result.logs) console.error(log);
+    process.exit(1);
+  }
+  const [output] = result.outputs;
+  if (output === undefined)
+    throw new Error(`the build of ${entry} wrote no style`);
+  return await output.text();
+}
+
+const css = await minifyStyle("pages/common.css");
 
 async function bundle(entry: string): Promise<string> {
   const result = await Bun.build({
