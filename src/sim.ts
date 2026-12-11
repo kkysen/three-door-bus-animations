@@ -96,13 +96,15 @@ const pairs = (xs: number[], ys: number[]): Seat[] =>
 
 const XD40_W = 2.585;
 const URBINO_W = 2.55;
+// Door width: "Standard width of doors is 1230 mm", Solaris's 2015 press release for the Urbino 12 electric.
 // Door centers scaled from the curb-side elevation, Rys. 1, in Solaris's 2008 Urbino 12 driver's manual,
-// a drawing without dimensions whose length, wheelbase, and overhangs match the technical data within 11 mm:
+// a drawing without dimensions whose length, wheelbase, and overhangs match the 2023 electric's technical data
+// (Solaris, UITP 2023: 12,000 mm long, 5,900 mm wheelbase, 2,700 and 3,400 mm overhangs, doors "2-2-2") within 11 mm:
 // 1,416 px long, so 8.475 mm/px, with the door frames' centers 131.5, 741, and 1,220.5 px behind the front.
 const URBINO_DOORS: Door[] = [
-  { x: 1.114, w: 1.25, channels: 2, front: true },
-  { x: 6.28, w: 1.25, channels: 2, front: false },
-  { x: 10.344, w: 1.25, channels: 2, front: false },
+  { x: 1.114, w: 1.23, channels: 2, front: true },
+  { x: 6.28, w: 1.23, channels: 2, front: false },
+  { x: 10.344, w: 1.23, channels: 2, front: false },
 ];
 
 export const BUSES: Record<BusKey, Bus> = {
@@ -152,28 +154,29 @@ export const BUSES: Record<BusKey, Bus> = {
     seed: 7,
   },
   urbino: {
-    name: "Solaris Urbino 12",
+    name: "Solaris Urbino 12 electric (2023)",
     detail: "3 doors, 6 channels",
     length: 12.0,
     width: URBINO_W,
     frontAxle: 2.7,
     rearAxle: 2.7 + 5.9,
     doors: URBINO_DOORS,
+    // Solaris's UITP 2023 sheet gives 21 seats and "Up to 77" passengers, without saying whether 77 counts the driver
+    // or how it splits between seats and standing; the 56 standing is our subtraction, 77 - 21.
     // No source shows where the seats are, so these places are ours, in the usual Urbino 12 arrangement:
     // pairs over both wheel arches and between the doors, open floor opposite the middle door,
     // where Urbinos keep room for a wheelchair or a pram, and a bench five across at the back.
+    // Going from the 2008 diesel's 29 seats to 21, we dropped 8 over the rear axle and beside the rear bench,
+    // four pairs, as our guess that an electric bus carries equipment there; no source says so.
     seats: [
-      ...pairs([2.45, 3.25, 7.6, 8.4, 9.2, 10.0, 10.8], [0.32, 0.77]),
-      ...pairs(
-        [2.55, 3.35, 4.15, 7.6, 8.4],
-        [URBINO_W - 0.77, URBINO_W - 0.32],
-      ),
+      ...pairs([2.45, 3.25, 7.6, 10.0], [0.32, 0.77]),
+      ...pairs([2.55, 3.35, 4.15, 7.6], [URBINO_W - 0.77, URBINO_W - 0.32]),
       ...[0.32, 0.77, URBINO_W / 2, URBINO_W - 0.77, URBINO_W - 0.32].map(
         (y) => ({ x: 11.55, y, side: false }),
       ),
     ],
     zones: [],
-    standing: 68,
+    standing: 56,
     seed: 11,
   },
 };

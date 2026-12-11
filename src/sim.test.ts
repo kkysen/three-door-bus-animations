@@ -940,10 +940,10 @@ describe("riders on board", () => {
     expect(seatsOf("xd40")).toBe(35);
     expect(standingSpots(BUSES.xd40).length).toBe(45);
     expect(capacityOf("xd40")).toBe(80);
-    // Solaris's 2008 Urbino 12 driver's manual (section IV.1): 29+1 seated, 68 standing.
-    expect(seatsOf("urbino")).toBe(29);
-    expect(standingSpots(BUSES.urbino).length).toBe(68);
-    expect(capacityOf("urbino")).toBe(97);
+    // Solaris's UITP 2023 sheet for the Urbino 12 electric: 21 seats, up to 77 passengers, so 56 standing by subtraction.
+    expect(seatsOf("urbino")).toBe(21);
+    expect(standingSpots(BUSES.urbino).length).toBe(56);
+    expect(capacityOf("urbino")).toBe(77);
   });
 
   test.each(KEYS)(
@@ -977,9 +977,9 @@ describe("riders on board", () => {
     expect(() => dwellOf(ride("xd40", 81, 0, 0, fare))).toThrow(
       /capacity of 80/,
     );
-    const after = ride("urbino", 95, 0, 5, fare);
-    expect(() => dwellOf(after)).toThrow(/capacity of 97/);
-    expect(() => simulate(after, 10)).toThrow(/capacity of 97/);
+    const after = ride("urbino", 75, 0, 5, fare);
+    expect(() => dwellOf(after)).toThrow(/capacity of 77/);
+    expect(() => simulate(after, 10)).toThrow(/capacity of 77/);
   });
 
   test("the standee surcharge applies exactly when anyone stands", () => {
@@ -1030,7 +1030,7 @@ describe("riders on board", () => {
     },
     {
       name: "urbino offboard split, full on arriving and leaving",
-      s: ride("urbino", 97, 40, 40, { policy: "offboard" }, "split"),
+      s: ride("urbino", 77, 40, 40, { policy: "offboard" }, "split"),
     },
   ]);
 

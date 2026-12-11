@@ -332,16 +332,16 @@ describe("the bus stop page's buses", () => {
 
   test("a URL with three buses loads them with its settings", async () => {
     const { page, errors } = await stopPage(
-      "?b=xd40.40.20.20.off.s&b=urbino.20.20.20.tap.c&b=urbino.90.10.25.front-cash.s",
+      "?b=xd40.40.20.20.off.s&b=urbino.20.20.20.tap.c&b=urbino.70.10.25.front-cash.s",
     );
     try {
       const expected: Scenario[] = [
         { ...XD40, onBoard: 40 },
         { ...URBINO, version: "conservative", fare: { policy: "tap" } },
-        // 25 getting on would be over the Urbino's 97 places, so 17.
+        // 25 getting on would be over the Urbino's 77 places, so 17.
         {
           ...URBINO,
-          onBoard: 90,
+          onBoard: 70,
           alighting: 10,
           boarding: 17,
           fare: { policy: "front", method: "exactChange" },
@@ -353,7 +353,7 @@ describe("the bus stop page's buses", () => {
       expect(await third.getByLabel(/^Bus(?!iest)/).inputValue()).toBe(
         "urbino",
       );
-      expect(await third.getByLabel("Onboard").inputValue()).toBe("90");
+      expect(await third.getByLabel("Onboard").inputValue()).toBe("70");
       expect(await third.getByLabel("Off", { exact: true }).inputValue()).toBe(
         "10",
       );
@@ -381,7 +381,7 @@ describe("the bus stop page's buses", () => {
 
   test("the download link saves an animated SVG of every bus shown", async () => {
     const { page, errors } = await stopPage(
-      "?b=xd40.40.20.20.off.s&b=urbino.20.20.20.tap.c&b=urbino.90.10.25.front-cash.s",
+      "?b=xd40.40.20.20.off.s&b=urbino.20.20.20.tap.c&b=urbino.70.10.25.front-cash.s",
     );
     try {
       const [download] = await Promise.all([
