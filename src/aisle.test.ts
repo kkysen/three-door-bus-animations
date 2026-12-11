@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { BUSES } from "./sim.ts";
 import {
   classify,
   FOLLOW_GAP,
@@ -7,6 +8,7 @@ import {
   shifted,
   SQUEEZE_WIDTH,
   speedFactor,
+  stretchesOf,
   stand,
   Table,
   walk,
@@ -192,4 +194,34 @@ test("earliestFree clears several bookings, including a multi-point path", () =>
   expect(table.conflicts(shifted(b, wait))).toEqual([]);
   if (wait > 0)
     expect(table.conflicts(shifted(b, wait - 0.01))).not.toEqual([]);
+});
+
+const near = (a: number, b: number, tol = 0.01): boolean =>
+  Math.abs(a - b) <= tol;
+
+test("between forward seat rows the aisle is 0.645 m on the Xcelsior and 0.61 m on the Urbino", () => {
+  const xd = stretchesOf(BUSES.xd40);
+  expect(xd.some((s) => near(s.width, 0.645) && s.x1 - s.x0 > 1)).toBe(true);
+  const ur = stretchesOf(BUSES.urbino);
+  expect(ur.some((s) => near(s.width, 0.61) && s.x1 - s.x0 > 1)).toBe(true);
+});
+
+test("door wells are passing stretches", () => {
+  for (const bus of Object.values(BUSES))
+    for (const d of bus.doors) {
+      const st = stretchesOf(bus).find((s) => s.x0 <= d.x && d.x <= s.x1);
+      expect(st).toBeDefined();
+      expect(classify(st?.width ?? 0)).toBe("pass");
+    }
+});
+
+test("stretches cover the aisle without gaps, and neighbours differ in width", () => {
+  for (const bus of Object.values(BUSES)) {
+    const st = stretchesOf(bus);
+    expect(st.length).toBeGreaterThan(0);
+    for (let k = 1; k < st.length; k++) {
+      expect(st[k]?.x0).toBeCloseTo(st[k - 1]?.x1 ?? NaN, 9);
+      expect(st[k]?.width).not.toBeCloseTo(st[k - 1]?.width ?? NaN, 6);
+    }
+  }
 });
