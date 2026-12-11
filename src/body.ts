@@ -1,5 +1,4 @@
-// A rider's body seen from above, and whether two bodies touch.
-
+/** A rider's body seen from above: an oval `width` across the shoulders and `depth` front to back, m. */
 export interface Body {
   width: number;
   depth: number;
@@ -10,6 +9,13 @@ export interface Body {
  * about 0.48 m and 0.28 m (Human Factors Design Standard, App. B). Stored per rider, so it can vary later.
  */
 export const BODY: Body = { width: 0.48, depth: 0.28 };
+
+/**
+ * Seats are 0.425 m to 0.46 m apart, narrower than shoulders: riders sitting side by side, or getting into or out of
+ * the seat beside one, overlap at the shoulders, as people do. Two riders each within `SEAT_ZONE` of a seat's center
+ * keep apart only as bodies this wide.
+ */
+export const SEATED: Body = { width: 0.4, depth: 0.28 };
 
 /** A body's place and heading (radians, 0 facing the back of the bus). */
 export interface Pose {
