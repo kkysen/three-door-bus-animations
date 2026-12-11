@@ -563,7 +563,8 @@
           <a href="https://www.nationalacademies.org/publications/29449"
             >TCQSM, 4th edition</a
           >
-          (pre-publication draft). Each door channel serves one rider at a time.
+          (pre-publication draft). Riders choose a door, never a channel; each
+          door channel serves one rider at a time.
         </p>
 
         <h2>Seconds per rider, per channel</h2>
@@ -636,11 +637,14 @@
             >).
           </li>
           <li>
-            Two-way: a channel where more than 25% of its riders go against its
-            main flow takes 20% longer for all of them (Step 5,
+            Two-way: a rider takes 20% longer when service the other way at the
+            same door overlaps theirs in time. The TCQSM counts flows: it adds
+            20% where more than 25% of a channel's riders go against its main
+            flow (Step 5,
             <a href="https://www.nationalacademies.org/read/29449/chapter/7#389"
               >p. 6-79</a
-            >). With standees, a rider takes (time + 0.5 s) × 1.2.
+            >). With standees, a rider takes (time + 0.5 s) × 1.2. A door with
+            one channel never has an overlap.
           </li>
           <li>
             Front-door boarding: 25% of riders getting off use the front door,
@@ -648,25 +652,29 @@
             <a href="https://www.nationalacademies.org/read/29449/chapter/7#388"
               >p. 6-78</a
             >). On a two-channel front door, riders get off by the second
-            channel, and each rider getting on takes whichever channel frees
-            first.
+            channel while riders get on through the other, and once riders stop
+            getting off there, boarders use both channels.
           </li>
         </ul>
 
-        <h2>Busiest channel</h2>
+        <h2>Busiest door</h2>
         <p>
           Off-board and All-door boarding only. Exhibit 6-49,
           <a href="https://www.nationalacademies.org/read/29449/chapter/7#388"
             >p. 6-78</a
-          >, gives the busiest channel's share; the rest are "evenly divided
-          among the remaining door channels".
+          >, gives the busiest channel's share, read at the bus's channel count.
+          The busiest door gets that share for each of its channels, and the
+          other doors split the rest evenly (our rule: 25% each on the Urbino,
+          not the TCQSM's evenly divided "among the remaining door channels").
+          At each door, riders get off first, each as soon as a channel is free;
+          once nobody is left to get off, a free channel takes the next boarder.
         </p>
         <table>
           <thead>
             <tr>
               <th>Channels</th>
-              <th>Off</th>
-              <th>On</th>
+              <th>Off, per channel</th>
+              <th>On, per channel</th>
             </tr>
           </thead>
           <tbody>
@@ -694,19 +702,22 @@
         </table>
         <ul>
           <li>
-            Same on/off: one channel is busiest both ways. The TCQSM says this
+            Same on/off: one door is busiest both ways: the rear door on the
+            Xcelsior, the middle door on the Urbino. The TCQSM says this
             "produces a conservative result" (p. 6-78).
           </li>
           <li>
-            Split on/off, the default: the busiest channel off is behind the
-            busiest on, as riders keep to their right (our assumption).
+            Split on/off: different doors are busiest off and on. On the
+            Xcelsior, the rear door is busiest off and the front door on, as
+            riders keep to their right (our assumption). On the Urbino, the
+            middle door is busiest off and the front door on (our choice).
           </li>
         </ul>
-        <p>Riders off / on per channel, for 20 off and 20 on:</p>
+        <p>Riders off / on per door, for 20 off and 20 on:</p>
         <table>
           <thead>
             <tr>
-              <th>Channel</th>
+              <th>Door</th>
               <th>Same on/off</th>
               <th>Split on/off</th>
             </tr>
@@ -729,19 +740,19 @@
               <th colspan="3">Urbino 12</th>
             </tr>
             <tr>
-              <td>Middle door, front channel</td>
+              <td>Front door</td>
               <td>5 / 5</td>
-              <td>3 / 5</td>
+              <td>5 / 10</td>
             </tr>
             <tr>
-              <td>Middle door, back channel</td>
-              <td>3 / 3</td>
-              <td>5 / 3</td>
+              <td>Middle door</td>
+              <td>10 / 10</td>
+              <td>10 / 5</td>
             </tr>
             <tr>
-              <td>Each of the other four</td>
-              <td>3 / 3</td>
-              <td>3 / 3</td>
+              <td>Rear door</td>
+              <td>5 / 5</td>
+              <td>5 / 5</td>
             </tr>
           </tbody>
         </table>
@@ -863,10 +874,21 @@
             The +0.5 s is added before the 20%, which the TCQSM leaves open.
           </li>
           <li>
+            Busiest by door: the busiest channel's share in each channel of the
+            busiest door, and the rest split evenly over the other doors (25%
+            each on the Urbino, 12.5% a channel, rather than 15%).
+          </li>
+          <li>
+            The 20% only for riders whose service overlaps service the other way
+            at the same door, not for every rider of a channel by its counts.
+          </li>
+          <li>
             All-door boarding uses the smart card time at every door; the TCQSM
             doesn't describe a reader at each door.
           </li>
-          <li>Split on/off's keep-right placement.</li>
+          <li>
+            Split on/off's keep-right placement, and its doors on the Urbino.
+          </li>
           <li>
             The Urbino's seat positions, and its split of the 77 passengers into
             21 seats and 56 standing.

@@ -1,4 +1,4 @@
-// The simulation's promises: the TCQSM's loads and rates, riders served one at a time per channel,
+// The simulation's promises: the TCQSM's loads and rates, riders served per door, one at a time per channel,
 // everyone where they belong when the doors close and at the end, and tracks the drawing can trust.
 
 import { describe, expect, test } from "bun:test";
@@ -22,7 +22,6 @@ import {
   endOf,
   loadsOf,
   share,
-  twoWayFactor,
   TWO_WAY,
   BUSIEST_PERCENT,
   poseAt,
@@ -68,25 +67,29 @@ function run(key: BusKey, version: Version): Run {
 /** The frame at `t`, s. */
 const frameAt = (t: number): number => Math.round(t / DT);
 
-/** The busiest channel's riders off and on, by the TCQSM's Exhibit 6-49 (4th ed., p. 6-78), of 20 each. */
+/** The busiest door's riders off and on, by the TCQSM's Exhibit 6-49 (4th ed., p. 6-78), of 20 each. */
 const BUSIEST: Record<number, { off: number; on: number }> = {
-  2: { off: 15, on: 12 }, // 75% and 60%
-  6: { off: 5, on: 5 }, // 25% each
+  2: { off: 15, on: 12 }, // 75% and 60% of one channel
+  6: { off: 10, on: 10 }, // 25% of each of the door's 2 channels, so 50%
 };
 
 /**
- * When each bus's doors close, s: its busiest channel's riders off, then on, at the TCQSM's rates,
- * 20% slower in a channel where over 25% of the flow is against the main flow (4th ed., Step 5, p. 6-79).
+ * When each bus's doors close, s: its slowest door's riders, off before on, at the TCQSM's rates,
+ * 20% slower only for riders whose service overlaps service the other way at the same door.
  * By hand, with 1.75 s per rider and 2.5 s off at the front door:
- * - `xd40` conservative: front (5 off, 8 on) 26.5 s * 1.2 = 31.8 s; rear (15 off, 12 on) 47.25 s * 1.2 = 56.7 s.
- * - `xd40` split: front (5 off, 12 on) 33.5 s * 1.2 = 40.2 s; rear (15 off, 8 on) 40.25 s * 1.2 = 48.3 s.
- * - `urbino` conservative: busiest (5, 5) 17.5 s * 1.2 = 21 s; the others (3, 3) 10.5 s * 1.2 = 12.6 s.
- * - `urbino` split: (3, 5) and (5, 3) 14 s * 1.2 = 16.8 s; the others 12.6 s.
- * Every channel has under a quarter of its flow in neither direction, so all are adjusted.
+ * - `xd40` has one channel per door, so there is never an overlap.
+ *   Conservative: front (5 off, 8 on) 5 * 2.5 + 8 * 1.75 = 26.5 s; rear (15 off, 12 on) 27 * 1.75 = 47.25 s.
+ *   Split: front (5 off, 12 on) 33.5 s; rear (15 off, 8 on) 23 * 1.75 = 40.25 s.
+ * - `urbino` conservative: the middle door (10 off, 10 on) in 2 channels, 5 and 5 each way, 5 * 1.75 = 8.75 s off, then 8.75 s on, 17.5 s,
+ *   with nobody overlapping, since both channels end getting off together;
+ *   the rear door (5 off, 5 on) ends at 9.1 s and the front door, whose riders get off at 2.5 s each, at 11.5 s (see "two-way flow").
+ * - `urbino` split: the front door has 5 off and 10 on: channels 0 and 1 get off 3 and 2 riders (free at 7.5 s and 5 s),
+ *   the 1st boarder starts at 5 s and overlaps the 5th rider off (both 20%); the 2nd starts at 7.1 s, still overlapping it (8.0 s now);
+ *   the other 8 start at 8.0 s and after, 16.2 s in all. The middle door (10 off, 5 on) ends at 8.75 + 3 * 1.75 = 14 s.
  */
 const DWELL: Record<BusKey, Record<Version, number>> = {
-  xd40: { conservative: 56.7, split: 48.3 },
-  urbino: { conservative: 21, split: 16.8 },
+  xd40: { conservative: 47.25, split: 40.25 },
+  urbino: { conservative: 17.5, split: 16.2 },
 };
 
 interface Channel {
@@ -147,41 +150,45 @@ function crossing(tr: Track, wall: number): number | undefined {
 }
 
 /** The hand-written loads the computed ones replaced, for 20 off and 20 on. */
+// Urbino `conservative`: the middle door has 10 riders each way, 5 and 5 over its 2 channels,
+// and the other doors 5, taken 3 and 2 off (the first free channel, the lower-numbered, takes the next rider on a tie);
+// after the 5th rider off starts, the channel free then boards first, so it gets the extra boarder: 2 and 3.
+// `split` puts the busiest boarding door at the front (10 on there, 5 at the middle).
+// Front door, 5 off and 10 on: off 3 and 2 as above; the boarders' split follows from the times in `DWELL`'s comment.
+const URBINO_CONSERVATIVE: ChannelLoad[][] = [
+  [
+    { off: 3, on: 2 },
+    { off: 2, on: 3 },
+  ],
+  [
+    { off: 5, on: 5 },
+    { off: 5, on: 5 },
+  ],
+  [
+    { off: 3, on: 2 },
+    { off: 2, on: 3 },
+  ],
+];
+const URBINO_SPLIT: ChannelLoad[][] = [
+  [
+    { off: 3, on: 4 },
+    { off: 2, on: 6 },
+  ],
+  [
+    { off: 5, on: 3 },
+    { off: 5, on: 2 },
+  ],
+  [
+    { off: 3, on: 2 },
+    { off: 2, on: 3 },
+  ],
+];
 const TABLES: Record<BusKey, Record<Version, ChannelLoad[][]>> = {
   xd40: {
     conservative: [[{ off: 5, on: 8 }], [{ off: 15, on: 12 }]],
     split: [[{ off: 5, on: 12 }], [{ off: 15, on: 8 }]],
   },
-  urbino: {
-    conservative: [
-      [
-        { off: 3, on: 3 },
-        { off: 3, on: 3 },
-      ],
-      [
-        { off: 5, on: 5 },
-        { off: 3, on: 3 },
-      ],
-      [
-        { off: 3, on: 3 },
-        { off: 3, on: 3 },
-      ],
-    ],
-    split: [
-      [
-        { off: 3, on: 3 },
-        { off: 3, on: 3 },
-      ],
-      [
-        { off: 3, on: 5 },
-        { off: 5, on: 3 },
-      ],
-      [
-        { off: 3, on: 3 },
-        { off: 3, on: 3 },
-      ],
-    ],
-  },
+  urbino: { conservative: URBINO_CONSERVATIVE, split: URBINO_SPLIT },
 };
 
 const COUNTS = Array.from({ length: 61 }, (_, n) => n);
@@ -195,22 +202,26 @@ describe("loads", () => {
   );
 
   test.each(CASES)(
-    "$key $version: totals match the counts and the busiest share holds within a rider",
+    "$key $version: totals match the counts and the busiest door's share holds within a rider",
     ({ key, version }) => {
-      const percent = { 2: { off: 75, on: 60 }, 6: { off: 25, on: 25 } };
+      // Exhibit 6-49 per channel, so the busiest door has that share in each of its channels.
+      const percent = { 2: { off: 75, on: 60 }, 6: { off: 50, on: 50 } };
       for (const alighting of COUNTS) {
         for (const boarding of [0, 1, 7, 20, 33, 60]) {
-          const all = loadsOf({
+          const doors = loadsOf({
             bus: key,
             onBoard: alighting,
             alighting,
             boarding,
             version,
             fare: { policy: "offboard" },
-          }).flat();
-          const p = percent[all.length === 2 ? 2 : 6];
-          const offs = all.map((l) => l.off);
-          const ons = all.map((l) => l.on);
+          }).map((d) => ({
+            off: d.reduce((n, l) => n + l.off, 0),
+            on: d.reduce((n, l) => n + l.on, 0),
+          }));
+          const p = percent[doors.length === 2 ? 2 : 6];
+          const offs = doors.map((d) => d.off);
+          const ons = doors.map((d) => d.on);
           expect(offs.reduce((a, b) => a + b, 0)).toBe(alighting);
           expect(ons.reduce((a, b) => a + b, 0)).toBe(boarding);
           expect(
@@ -219,7 +230,7 @@ describe("loads", () => {
           expect(
             Math.abs(Math.max(...ons) - (boarding * p.on) / 100),
           ).toBeLessThanOrEqual(1);
-          // The others differ by at most a rider.
+          // The other doors differ by at most a rider.
           for (const xs of [offs, ons]) {
             const rest = [...xs].sort((a, b) => a - b).slice(0, -1);
             expect(Math.max(...rest) - Math.min(...rest)).toBeLessThanOrEqual(
@@ -232,32 +243,37 @@ describe("loads", () => {
   );
 
   test.each(CASES)(
-    "$key $version: the busiest channel never has fewer riders than another",
+    "$key $version: the busiest door never has fewer riders than another",
     ({ key, version }) => {
-      const at = (xs: number[]): number => xs.indexOf(Math.max(...xs));
-      const usual = loadsOf(scenarioOf(key, version)).flat();
-      const want = {
-        off: at(usual.map((l) => l.off)),
-        on: at(usual.map((l) => l.on)),
+      const doorsOf = (
+        alighting: number,
+        boarding: number,
+      ): { off: number[]; on: number[] } => {
+        const doors = loadsOf({
+          bus: key,
+          onBoard: alighting,
+          alighting,
+          boarding,
+          version,
+          fare: { policy: "offboard" },
+        });
+        return {
+          off: doors.map((d) => d.reduce((n, l) => n + l.off, 0)),
+          on: doors.map((d) => d.reduce((n, l) => n + l.on, 0)),
+        };
       };
+      const at = (xs: number[]): number => xs.indexOf(Math.max(...xs));
+      const usual = doorsOf(20, 20);
+      const want = { off: at(usual.off), on: at(usual.on) };
       for (const n of COUNTS) {
         for (const m of [0, 1, 7, 20, 33, 60]) {
           for (const [alighting, boarding] of [
             [n, m],
             [m, n],
           ] as const) {
-            const all = loadsOf({
-              bus: key,
-              onBoard: alighting,
-              alighting,
-              boarding,
-              version,
-              fare: { policy: "offboard" },
-            }).flat();
-            const offs = all.map((l) => l.off);
-            const ons = all.map((l) => l.on);
-            expect(offs[want.off]).toBe(Math.max(...offs));
-            expect(ons[want.on]).toBe(Math.max(...ons));
+            const { off, on } = doorsOf(alighting, boarding);
+            expect(off[want.off]).toBe(Math.max(...off));
+            expect(on[want.on]).toBe(Math.max(...on));
           }
         }
       }
@@ -332,32 +348,43 @@ describe("loads", () => {
   );
 
   test.each(CASES)(
-    "$key $version: the busiest channel's shares match Exhibit 6-49",
+    "$key $version: the busiest door's shares match Exhibit 6-49, per channel",
     ({ key, version }) => {
-      const all = loadsOf(scenarioOf(key, version)).flat();
-      const expected = BUSIEST[all.length];
+      const doors = loadsOf(scenarioOf(key, version)).map((d) => ({
+        off: d.reduce((n, l) => n + l.off, 0),
+        on: d.reduce((n, l) => n + l.on, 0),
+      }));
+      const expected = BUSIEST[doors.length === 2 ? 2 : 6];
       expect(expected).toBeDefined();
-      expect(Math.max(...all.map((l) => l.off))).toBe(expected?.off ?? -1);
-      expect(Math.max(...all.map((l) => l.on))).toBe(expected?.on ?? -1);
-      // With 6 channels, the other riders spread evenly over the other five.
-      if (all.length === 6) {
-        const offs = all.map((l) => l.off).sort((a, b) => a - b);
-        const ons = all.map((l) => l.on).sort((a, b) => a - b);
-        expect(offs).toEqual([3, 3, 3, 3, 3, 5]);
-        expect(ons).toEqual([3, 3, 3, 3, 3, 5]);
+      expect(Math.max(...doors.map((l) => l.off))).toBe(expected?.off ?? -1);
+      expect(Math.max(...doors.map((l) => l.on))).toBe(expected?.on ?? -1);
+      // With 3 doors, the other riders spread evenly over the other two: 25% each.
+      if (doors.length === 3) {
+        expect(doors.map((d) => d.off).sort((a, b) => a - b)).toEqual([
+          5, 5, 10,
+        ]);
+        expect(doors.map((d) => d.on).sort((a, b) => a - b)).toEqual([
+          5, 5, 10,
+        ]);
+        // The middle door is the busiest off in both versions and on in `conservative`; `split` boards at the front.
+        expect(doors[1]?.off).toBe(10);
+        expect(doors[version === "split" ? 0 : 1]?.on).toBe(10);
       }
     },
   );
 
   test.each(KEYS)(
-    "%s: conservative crowds one channel both ways, split two",
+    "%s: conservative crowds one door both ways, split two",
     (key) => {
       const busiest = (version: Version): { off: number; on: number } => {
-        const all = loadsOf(scenarioOf(key, version)).flat();
-        const off = all.map((l) => l.off);
-        const on = all.map((l) => l.on);
-        // The busiest channel is a single one, so which it is means something.
+        const doors = loadsOf(scenarioOf(key, version)).map((d) => ({
+          off: d.reduce((n, l) => n + l.off, 0),
+          on: d.reduce((n, l) => n + l.on, 0),
+        }));
+        const off = doors.map((d) => d.off);
+        const on = doors.map((d) => d.on);
         const max = (xs: number[]): number => Math.max(...xs);
+        // The busiest door is a single one, so which it is means something.
         expect(off.filter((x) => x === max(off)).length).toBe(1);
         expect(on.filter((x) => x === max(on)).length).toBe(1);
         return { off: off.indexOf(max(off)), on: on.indexOf(max(on)) };
@@ -371,37 +398,64 @@ describe("loads", () => {
 });
 
 describe("two-way flow", () => {
-  test("a channel at exactly 25% against the main flow is not adjusted, just above is", () => {
-    expect(twoWayFactor({ off: 3, on: 1 })).toBe(1);
-    expect(twoWayFactor({ off: 1, on: 3 })).toBe(1);
-    expect(twoWayFactor({ off: 30, on: 10 })).toBe(1);
-    expect(twoWayFactor({ off: 7, on: 3 })).toBe(TWO_WAY);
-    expect(twoWayFactor({ off: 11, on: 4 })).toBe(TWO_WAY);
-    expect(twoWayFactor({ off: 5, on: 5 })).toBe(TWO_WAY);
-    expect(twoWayFactor({ off: 5, on: 0 })).toBe(1);
-    expect(twoWayFactor({ off: 0, on: 0 })).toBe(1);
+  const off = { policy: "offboard" } as const;
+  const ride = (
+    bus: BusKey,
+    alighting: number,
+    boarding: number,
+    fare: Fare = off,
+  ): Scenario => ({
+    bus,
+    onBoard: alighting,
+    alighting,
+    boarding,
+    version: "conservative",
+    fare,
+  });
+  const starts = (tracks: Track[]): number[] => tracks.map((t) => t.start);
+
+  test("a door with one channel never takes the 20%, whatever the mix", () => {
+    // The `xd40`'s doors have one channel: rear 6 off and 6 on is (6 + 6) * 1.75 = 21 s, not 25.2 s.
+    // Conservative gives the rear 75% of 8 off (6) and 60% of 10 on (6), the front 2 and 4.
+    const s = ride("xd40", 8, 10);
+    expect(loadsOf(s).flat()).toEqual([
+      { off: 2, on: 4 },
+      { off: 6, on: 6 },
+    ]);
+    // Front 2 * 2.5 + 4 * 1.75 = 12 s.
+    expect(dwellOf(s)).toBeCloseTo(21, 9);
   });
 
-  test("the dwell follows the rule: 6 off and 2 on in a channel is at 25%, 6 off and 3 on is not", () => {
-    // The `xd40` at 8 off and 4 on: front 2 and 2, rear 6 and 2 (2 of 8 is exactly 25%).
-    const at = {
-      bus: "xd40",
-      onBoard: 8,
-      alighting: 8,
-      boarding: 4,
-      version: "conservative",
-      fare: { policy: "offboard" },
-    } as const;
-    expect(loadsOf(at).flat()).toEqual([
-      { off: 2, on: 2 },
-      { off: 6, on: 2 },
-    ]);
-    // Rear: 8 * 1.75 s, not adjusted; front: (2 * 2.5 + 2 * 1.75) * 1.2 = 10.2 s.
-    expect(dwellOf(at)).toBeCloseTo(14, 9);
-    // One more boarding: rear 6 and 3 is over 25%, so (6 + 3) * 1.75 * 1.2 = 18.9 s.
-    const over = { ...at, boarding: 5 };
-    expect(loadsOf(over).flat()[1]).toEqual({ off: 6, on: 3 });
-    expect(dwellOf(over)).toBeCloseTo(18.9, 9);
+  test("a door whose channels end getting off together has nobody against the flow", () => {
+    // `urbino`, 20 off and 20 on: the middle door has 10 and 10, so 5 off in each channel, both done at 8.75 s,
+    // and then 5 on in each, 8.75 s more: 17.5 s, with no 20% anywhere.
+    const r = simulate(ride("urbino", 20, 20), 40);
+    const [, middle] = channels(r).filter((c) => c.door === 1);
+    expect(starts(middle?.off ?? [])).toEqual([0, 1.75, 3.5, 5.25, 7]);
+    expect(starts(middle?.on ?? [])).toEqual([8.75, 10.5, 12.25, 14, 15.75]);
+    expect(dwellOf(ride("urbino", 20, 20))).toBeCloseTo(17.5, 9);
+  });
+
+  test("a free channel boards while the other finishes its last rider off, and only those two take the 20%", () => {
+    // `urbino`'s rear door, 5 off and 5 on at 1.75 s each. Channel 0 takes the 1st, 3rd, and 5th rider off, channel 1 the 2nd and 4th:
+    //   off: ch 0 at 0, 1.75, 3.5; ch 1 at 0, 1.75 (free at 3.5 s).
+    // Nobody is left to get off once the 5th starts, at 3.5 s, so channel 1, free then, boards the 1st rider while channel 0 is still on the 5th:
+    // those two overlap, so each takes 1.75 * 1.2 = 2.1 s: the 5th off ends at 5.6 s, the 1st boarder at 5.6 s.
+    // Then nobody overlaps: boarders 2 and 3 start at 5.6 s (channels 0 and 1), 4 and 5 at 7.35 s, and everyone is through at 9.1 s.
+    const r = simulate(ride("urbino", 20, 20), 40);
+    const [ch0, ch1] = channels(r).filter((c) => c.door === 2);
+    expect(starts(ch0?.off ?? [])).toEqual([0, 1.75, 3.5]);
+    expect(starts(ch1?.off ?? [])).toEqual([0, 1.75]);
+    expect(starts(ch1?.on ?? [])).toEqual([3.5, 5.6, 7.35]);
+    expect(starts(ch0?.on ?? [])).toEqual([5.6, 7.35]);
+    // Its last rider is through at 7.35 + 1.75 = 9.1 s, well before the middle door's 17.5 s.
+  });
+
+  test("a door with no riders one way never takes the 20%", () => {
+    // 20 off and none on at `urbino`: the middle door has 10 off, 5 in each channel, 5 * 1.75 s.
+    expect(dwellOf(ride("urbino", 20, 0))).toBeCloseTo(8.75, 9);
+    // 0 off and 20 on: 5 in each channel of the middle door.
+    expect(dwellOf(ride("urbino", 0, 20))).toBeCloseTo(8.75, 9);
   });
 });
 
@@ -449,31 +503,81 @@ describe("determinism", () => {
   );
 });
 
+/**
+ * Checks door service against the rules, from the riders' start times alone:
+ * - each channel lets one rider go at a time, back to back, each taking `base` s, or `base * TWO_WAY` s;
+ * - the 20% is taken by exactly those riders whose time overlaps a rider going the other way through another channel of the door
+ *   (a rider last in their channel has no next start, so their end is only bounded: by `base` below and `base * TWO_WAY` above);
+ * - without `front` boarding, nobody boards at a door until every rider getting off there has started;
+ * - the doors close within the slowest channel's last rider's possible end times, and not before any rider's nominal end.
+ * Returns the bounds the dwell must lie in.
+ */
+function checkService(
+  r: Run,
+  bt: number,
+  front: boolean,
+): { lo: number; hi: number } {
+  interface Turn {
+    off: boolean;
+    start: number;
+    base: number;
+    next: number | undefined;
+    ch: number;
+  }
+  const byDoor = new Map<number, Turn[]>();
+  for (const ch of channels(r)) {
+    const turns: Turn[] = [
+      ...ch.off.map((t) => ({ off: true, start: t.start, base: ch.alight })),
+      ...ch.on.map((t) => ({ off: false, start: t.start, base: bt })),
+    ]
+      .sort((a, b) => a.start - b.start)
+      .map((t, i, all) => ({
+        ...t,
+        next: all[i + 1]?.start,
+        ch: ch.channel,
+      }));
+    byDoor.set(ch.door, [...(byDoor.get(ch.door) ?? []), ...turns]);
+  }
+  let lo = 0;
+  let hi = 0;
+  for (const turns of byDoor.values()) {
+    // Surely and possibly overlapping, from the bounds of each end.
+    const ends = (t: Turn): { min: number; max: number } =>
+      t.next === undefined
+        ? { min: t.start + t.base, max: t.start + t.base * TWO_WAY }
+        : { min: t.next, max: t.next };
+    const meets = (a: Turn, b: Turn, bound: "min" | "max"): boolean =>
+      a.start < ends(b)[bound] - 1e-9 && b.start < ends(a)[bound] - 1e-9;
+    for (const t of turns) {
+      const gap = t.next === undefined ? undefined : t.next - t.start;
+      if (gap !== undefined) {
+        const slow = Math.abs(gap - t.base * TWO_WAY) < 1e-9;
+        expect(slow || Math.abs(gap - t.base) < 1e-9).toBe(true);
+        const others = turns.filter((o) => o.off !== t.off);
+        if (slow) expect(others.some((o) => meets(t, o, "max"))).toBe(true);
+        else expect(others.some((o) => meets(t, o, "min"))).toBe(false);
+      } else {
+        lo = Math.max(lo, t.start + t.base);
+        hi = Math.max(hi, t.start + t.base * TWO_WAY);
+      }
+    }
+    const offs = turns.filter((t) => t.off).map((t) => t.start);
+    const ons = turns.filter((t) => !t.off).map((t) => t.start);
+    if (!front && offs.length > 0 && ons.length > 0)
+      expect(Math.max(...offs)).toBeLessThanOrEqual(Math.min(...ons) + 1e-9);
+  }
+  return { lo, hi };
+}
+
 describe("service", () => {
   test.each(CASES)(
-    "$key $version: each channel lets riders go one at a time, off before on",
+    "$key $version: each door serves its riders one channel at a time, off before on",
     ({ key, version }) => {
       const r = run(key, version);
-      let finish = 0;
-      for (const ch of channels(r)) {
-        const offStarts = ch.off.map((tr) => tr.start);
-        const onStarts = ch.on.map((tr) => tr.start);
-        expect(ch.off.every((tr) => tr.kind === "off")).toBe(true);
-        expect(ch.on.every((tr) => tr.kind === "on")).toBe(true);
-        const f = twoWayFactor({ off: ch.off.length, on: ch.on.length });
-        offStarts.forEach((s, k) => {
-          expect(s).toBeCloseTo(k * ch.alight * f, 9);
-        });
-        const firstOn = ch.off.length * ch.alight * f;
-        onStarts.forEach((s, k) => {
-          expect(s).toBeCloseTo(firstOn + k * BOARD * f, 9);
-        });
-        for (const s of [...offStarts, ...onStarts])
-          expect(s).toBeLessThan(r.dwell);
-        finish = Math.max(finish, firstOn + ch.on.length * BOARD * f);
-      }
-      // The busiest channel's last rider is through just as the doors close.
-      expect(finish).toBeCloseTo(r.dwell, 9);
+      const { lo, hi } = checkService(r, BOARD, false);
+      expect(r.dwell).toBeGreaterThanOrEqual(lo - 1e-9);
+      expect(r.dwell).toBeLessThanOrEqual(hi + 1e-9);
+      for (const tr of r.tracks) expect(tr.start).toBeLessThan(r.dwell);
     },
   );
 
@@ -796,7 +900,7 @@ describe("fare policies", () => {
   });
 
   test.each(FARE_CASES)(
-    "$key $name: dwell is the slowest channel's time, and its last rider finishes then",
+    "$key $name: doors serve per the rules, and the dwell is the slowest channel's end",
     ({ key, fare }) => {
       for (const alighting of SIM_OFF) {
         for (const boarding of SIM_ON) {
@@ -804,47 +908,14 @@ describe("fare policies", () => {
           const r = simulate(s, endOf([s]));
           const bt = boardTime(fare) + standeeSeconds(s);
           expect(r.tracks.length).toBe(alighting + boarding);
-          let finish = 0;
-          for (const ch of channels(r)) {
-            const counted = twoWayFactor({
-              off: ch.off.length,
-              on: ch.on.length,
-            });
-            // Under `front`, the front door's alighting channel takes `TWO_WAY` when neither factor agrees with its final counts,
-            // which shows in when the rider after its first rider off starts: one rider's time, with the factor, after the doors open.
-            const probe =
-              ch.off.length > 1 ? ch.off[1]?.start : ch.on[0]?.start;
-            const f =
-              fare.policy === "front" &&
-              ch.door === 0 &&
-              ch.off.length > 0 &&
-              probe !== undefined &&
-              Math.abs(probe - ch.alight * TWO_WAY) < 1e-9
-                ? TWO_WAY
-                : counted;
-            const offEnd = ch.off.length * ch.alight * f;
-            ch.off.forEach((tr, k) => {
-              expect(tr.start).toBeCloseTo(k * ch.alight * f, 9);
-            });
-            let free = offEnd;
-            for (const tr of ch.on) {
-              // One at a time: a rider starts once the one before is through.
-              expect(tr.start).toBeGreaterThanOrEqual(free - 1e-9);
-              free = tr.start + bt * f;
-            }
-            finish = Math.max(finish, free);
-            if (fare.policy !== "front") {
-              // Hand-computed: off then on at its rates, one after another.
-              const t = (ch.off.length * ch.alight + ch.on.length * bt) * f;
-              expect(free).toBeCloseTo(t, 9);
-              if (ch.on.length > 0)
-                expect(ch.on[0]?.start).toBeCloseTo(offEnd, 9);
-            }
-            if (fare.policy === "front" && ch.door > 0)
-              expect(ch.on.length).toBe(0);
-          }
-          expect(finish).toBeCloseTo(r.dwell, 9);
-          expect(finish).toBeCloseTo(dwellOf(s), 9);
+          // Door by door, the rules hold; the dwell is one of the slowest last rider's two possible ends.
+          const { lo, hi } = checkService(r, bt, fare.policy === "front");
+          expect(r.dwell).toBeGreaterThanOrEqual(lo - 1e-9);
+          expect(r.dwell).toBeLessThanOrEqual(hi + 1e-9);
+          if (fare.policy === "front")
+            for (const ch of channels(r))
+              if (ch.door > 0) expect(ch.on.length).toBe(0);
+          expect(r.dwell).toBeCloseTo(dwellOf(s), 9);
           // The boarders each end inside the bus, at their own spot.
           // (The last to board is still walking in at the doors' closing, so spots are compared at the end.)
           const i = frameAt(r.dwell);
@@ -854,7 +925,12 @@ describe("fare policies", () => {
             expect(a.x[i] as number).toBeGreaterThan(0);
             expect(a.x[i] as number).toBeLessThan(r.bus.length);
             expect(a.y[i] as number).toBeGreaterThan(0);
-            expect(a.y[i] as number).toBeLessThan(r.bus.width - 0.25);
+            // Inside the bus's width by 0.1 m, not the 0.25 m of the default runs: with no 20%, a lone rider
+            // getting on after one getting off (1 and 1) has 1.75 s to cross the door, and is 8 to 10 cm short of 0.25 m.
+            expect(
+              a.y[i] as number,
+              `${key} ${alighting} off ${boarding} on`,
+            ).toBeLessThan(r.bus.width - 0.1);
             const x = a.x[last] as number;
             const y = a.y[last] as number;
             for (const b of ons.slice(j + 1))
@@ -871,16 +947,19 @@ describe("fare policies", () => {
   );
 
   test("hand-computed dwell times", () => {
-    // `tap`, `xd40`, 20 off and 20 on, conservative: front (5 off, 8 on) and rear (15 off, 12 on) are both over 25% against the flow.
-    // Front (5 * 2.5 + 8 * 2.75) * 1.2 = 34.5 * 1.2 = 41.4 s; rear (15 * 1.75 + 12 * 2.75) * 1.2 = 59.25 * 1.2 = 71.1 s.
-    expect(dwellOf(at("xd40", 20, 20, { policy: "tap" }))).toBeCloseTo(71.1, 9);
-    // `offboard` is `tap` at 1.75 s: rear (26.25 + 21) * 1.2 = 56.7 s, as before.
+    // `tap`, `xd40`, 20 off and 20 on, conservative: one channel per door, so no 20% anywhere.
+    // Front (5 * 2.5 + 8 * 2.75) = 34.5 s; rear (15 * 1.75 + 12 * 2.75) = 59.25 s (it was 71.1 s with the 20%).
+    expect(dwellOf(at("xd40", 20, 20, { policy: "tap" }))).toBeCloseTo(
+      59.25,
+      9,
+    );
+    // `offboard` is `tap` at 1.75 s: rear 26.25 + 21 = 47.25 s (it was 56.7 s).
     expect(dwellOf(at("xd40", 20, 20, { policy: "offboard" }))).toBeCloseTo(
-      56.7,
+      47.25,
       9,
     );
     // `front` with visual inspection, `xd40`, 20 off and 8 on: 5 off at the front, 15 at the rear.
-    // Front, 5 off and 8 on, 5 of 13 is over 25%: (5 * 2.5 + 8 * 2.0) * 1.2 = 28.5 * 1.2 = 34.2 s.
+    // Front door, one channel: 5 off then 8 on, (5 * 2.5 + 8 * 2.0) = 28.5 s (it was 34.2 s with the 20%).
     // Rear, 15 off and none on: 15 * 1.75 = 26.25 s.
     const inspect = at("xd40", 20, 8, {
       policy: "front",
@@ -890,33 +969,36 @@ describe("fare policies", () => {
       { off: 5, on: 8 },
       { off: 15, on: 0 },
     ]);
-    expect(dwellOf(inspect)).toBeCloseTo(34.2, 9);
-    // `front` with exact change, `urbino`, 8 off and 6 on: 2 off at the front's second channel (non-farebox),
-    // the other 6 over 4 channels as 1, 1, 2, 2 (the larger counts nearest the rear), which take 1.75 s each, so 3.5 s at most.
-    // The first channel (farebox) boards from 0 and the second after its 2 alighters.
-    // With no two-way factor the second channel would be free at 2 * 2.5 = 5 s,
-    // but with 2 of its 4 riders against the flow (over 25%) it is 5 * 1.2 = 6 s, and boarding takes 4.5 * 1.2 = 5.4 s.
-    // Boarders, each taking the channel free first (the farebox one on a tie):
-    //   1st: channel 0 at 0 s, free at 4.5; 2nd: channel 0 at 4.5, free at 9;
-    //   3rd: channel 1 at 6 (a switch: channel 0 is busy until 9), free at 11.4;
-    //   4th: channel 0 at 9, free at 13.5; 5th: channel 1 at 11.4, free at 16.8;
-    //   6th: channel 0 at 13.5, free at 18 s.
-    // Channel 1 has 2 off and 2 on, so the 1.2 is right; channel 0 is the slowest, at 4 * 4.5 = 18 s.
+    expect(dwellOf(inspect)).toBeCloseTo(28.5, 9);
+    // `front` with exact change, `xd40`, 20 off and 20 on: 5 * 2.5 + 20 * 4.5 = 102.5 s, as before.
+    expect(
+      dwellOf(at("xd40", 20, 20, { policy: "front", method: "exactChange" })),
+    ).toBeCloseTo(102.5, 9);
+    // `front` with exact change, `urbino`, 8 off and 6 on: 2 off at the front door's second channel (non-farebox),
+    // the other 6 over the 2 other doors, 3 each (1 and 2 over each door's channels), at 1.75 s each, so 3.5 s at most.
+    // The first channel (farebox) boards from 0 at the same time as the second takes its riders off,
+    // so the 20% applies to the overlapping riders only (each 4.5 s boarding or 2.5 s off, times 1.2):
+    //   channel 1: 1st off at 0 (overlaps the 1st boarder), 3.0 s; 2nd off at 3.0, until 6.0 s (overlaps the 1st boarder, until 5.4 s);
+    //   channel 0: 1st boarder 0 to 5.4 s; the 2nd starts at 5.4 s, as nobody is left to get off, but the 2nd off ends at 6.0, so it overlaps: 5.4 to 10.8 s;
+    //   3rd boarder: channel 1 at 6.0 s (nobody going the other way), until 10.5 s; 4th: channel 1 at 10.5 s, until 15.0 s;
+    //   5th: channel 0 at 10.8 s, until 15.3 s; 6th: channel 1 at 15.0 s, until 19.5 s.
+    // It was 18 s.
     const urbino = at("urbino", 8, 6, {
       policy: "front",
       method: "exactChange",
     });
     expect(loadsOf(urbino)[0]).toEqual([
-      { off: 0, on: 4 },
-      { off: 2, on: 2 },
+      { off: 0, on: 3 },
+      { off: 2, on: 3 },
     ]);
-    expect(dwellOf(urbino)).toBeCloseTo(18, 9);
+    expect(dwellOf(urbino)).toBeCloseTo(19.5, 9);
     const r = simulate(urbino, endOf([urbino]));
     const ch = channels(r).slice(0, 2);
-    expect(ch[0]?.on.map((t) => t.start)).toEqual([0, 4.5, 9, 13.5]);
-    expect(ch[1]?.on[0]?.start).toBeCloseTo(6, 9);
-    expect(ch[1]?.on[1]?.start).toBeCloseTo(11.4, 9);
-    expect(r.dwell).toBeCloseTo(18, 9);
+    expect(ch[0]?.on.map((t) => t.start)[1]).toBeCloseTo(5.4, 9);
+    expect(ch[0]?.on.map((t) => t.start)[2]).toBeCloseTo(10.8, 9);
+    expect(ch[1]?.off.map((t) => t.start)).toEqual([0, 3]);
+    expect(ch[1]?.on.map((t) => t.start)).toEqual([6, 10.5, 15]);
+    expect(r.dwell).toBeCloseTo(19.5, 9);
   });
 });
 
@@ -989,14 +1071,13 @@ describe("riders on board", () => {
     expect(standees(ride("xd40", 36, 20, 20, fare))).toBe(true);
     expect(standees(ride("xd40", 30, 20, 25, fare))).toBe(false);
     expect(standees(ride("xd40", 30, 20, 26, fare))).toBe(true);
-    // 35 aboard, 20 off and 20 on, nobody stands: the defaults' 56.7 s, the rear channel's (15 * 1.75 + 12 * 1.75) * 1.2.
-    expect(dwellOf(ride("xd40", 35, 20, 20, fare))).toBeCloseTo(56.7, 9);
-    // 36 aboard, so one stands: 0.5 s more per rider, before the two-way factor.
-    // Rear (15 off, 12 on): (15 * (1.75 + 0.5) + 12 * (1.75 + 0.5)) * 1.2 = 60.75 * 1.2 = 72.9 s;
-    // front (5 off, 8 on): (5 * (2.5 + 0.5) + 8 * (1.75 + 0.5)) * 1.2 = 33 * 1.2 = 39.6 s.
-    expect(dwellOf(ride("xd40", 36, 20, 20, fare))).toBeCloseTo(72.9, 9);
-    // 40 aboard sat everyone with the 40 seats drawn before, at 56.7 s; with 35, 5 stand, so 72.9 s.
-    expect(dwellOf(ride("xd40", 40, 20, 20, fare))).toBeCloseTo(72.9, 9);
+    // 35 aboard, 20 off and 20 on, nobody stands: the defaults' 47.25 s, the rear door's 15 * 1.75 + 12 * 1.75.
+    // 36 aboard, so one stands: 0.5 s more per rider.
+    // Rear (15 off, 12 on): 15 * (1.75 + 0.5) + 12 * (1.75 + 0.5) = 60.75 s;
+    // front (5 off, 8 on): 5 * (2.5 + 0.5) + 8 * (1.75 + 0.5) = 33 s.
+    expect(dwellOf(ride("xd40", 36, 20, 20, fare))).toBeCloseTo(60.75, 9);
+    // 40 aboard sat everyone with the 40 seats drawn before; with 35, 5 stand, so 60.75 s.
+    expect(dwellOf(ride("xd40", 40, 20, 20, fare))).toBeCloseTo(60.75, 9);
     expect(STANDEE).toBe(0.5);
   });
 
@@ -1216,10 +1297,11 @@ describe("crowds waiting to board", () => {
         const W = r.bus.width;
         const at = `${s.boarding} on`;
         const ons = r.tracks.filter((t) => t.kind === "on");
-        // At most six rows deep, the deepest standing `5 * QUEUE_ROW` behind the front row.
+        // At most seven rows deep, the deepest standing `6 * QUEUE_ROW` behind the front row:
+        // the busiest door's half of the riders no longer fits `QUEUE_ROWS` rows in its share of the sidewalk.
         const deepest = Math.max(W, ...ons.map((t) => t.y[0] as number));
         expect(deepest, at).toBeLessThanOrEqual(
-          W + QUEUE_FRONT + 5 * QUEUE_ROW + 1e-4,
+          W + QUEUE_FRONT + 6 * QUEUE_ROW + 1e-4,
         );
         // Each door with riders boarding has one crowd, its columns shoulder to shoulder,
         // apart from the next door's by more than a column's spacing: crowds neither merge nor break up.
