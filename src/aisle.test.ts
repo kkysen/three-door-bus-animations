@@ -19,6 +19,8 @@ const withSingle: Stretch[] = [
   { x0: 4, x1: 6, width: 0.5 },
   { x0: 6, x1: 10, width: 1.2 },
 ];
+const narrow: Stretch[] = [{ x0: 0, x1: 10, width: 0.5 }];
+const squeezed: Stretch[] = [{ x0: 0, x1: 10, width: 0.76 }];
 const reach = FOLLOW_GAP + 2 * HALF_DEPTH;
 
 test("stretches classify at the section 2 thresholds, and the squeeze speed factor follows the curve", () => {
@@ -94,11 +96,11 @@ test("opposed riders in the same single-file stretch conflict even when far apar
   expect(table.conflicts(walk("d", 5, 4.5, 1, 1))).toEqual([]);
 });
 
-test("a standing rider blocks anyone walking through their spot, but not past it in time", () => {
-  const table = new Table(wide);
+test("a standing rider in a single-file stretch blocks anyone walking through their spot, but not past it in time", () => {
+  const table = new Table(narrow);
   table.book(stand("s", 0, 10, 5));
   expect(table.conflicts(walk("w", 0, 0, 9, 1))[0]?.with.rider).toBe("s");
-  expect(table.conflicts(walk("w", 0, 0, 5 - reach, 1))).toEqual([]);
+  expect(table.conflicts(walk("w", 0, 0, 5 - reach, 1))[0]?.kind).toBe("single");
   expect(table.conflicts(walk("w", 10, 0, 9, 1))).toEqual([]);
 });
 
@@ -106,6 +108,36 @@ test("a standing rider in a single-file stretch blocks a walker even far from th
   const table = new Table(withSingle);
   table.book(stand("s", 0, 10, 4.2));
   expect(table.conflicts(walk("w", 0, 9, 5.5, 1))[0]?.kind).toBe("single");
+});
+
+test("a standing rider in a passing stretch does not affect a walker", () => {
+  const table = new Table(wide);
+  table.book(stand("s", 0, 10, 5));
+  expect(table.conflicts(walk("w", 0, 0, 9, 1))).toEqual([]);
+  expect(table.conflicts(walk("w", 0, 9, 0, 1))).toEqual([]);
+  expect(table.earliestFree(walk("w", 0, 0, 9, 1))).toBe(0);
+  expect(table.slowZones()).toEqual([]);
+});
+
+test("a standing rider in a squeeze stretch lets a walker pass without waiting, in a slow zone", () => {
+  const table = new Table(squeezed);
+  table.book(stand("s", 0, 10, 5));
+  expect(table.conflicts(walk("w", 0, 0, 9, 1))).toEqual([]);
+  expect(table.earliestFree(walk("w", 0, 9, 0, 1))).toBe(0);
+  const [z] = table.slowZones();
+  expect(table.slowZones()).toHaveLength(1);
+  expect(z?.factor).toBeCloseTo(0.75);
+  expect(z?.x0).toBeCloseTo(5 - 2 * HALF_DEPTH);
+  expect(z?.x1).toBeCloseTo(5 + 2 * HALF_DEPTH);
+  expect([z?.t0, z?.t1]).toEqual([0, 10]);
+});
+
+test("a stander in a single-file stretch has no slow zone and a stander elsewhere does not block a walker in it", () => {
+  const table = new Table(withSingle);
+  table.book(stand("s", 0, 10, 2));
+  expect(table.slowZones()).toEqual([]);
+  expect(table.conflicts(walk("w", 0, 9, 3, 1))).toEqual([]);
+  expect(table.conflicts(walk("w", 0, 9, 0, 1))).toEqual([]);
 });
 
 test("earliestFree is 0 when clear and otherwise exactly the wait behind a slower walker", () => {
@@ -120,12 +152,13 @@ test("earliestFree is 0 when clear and otherwise exactly the wait behind a slowe
   expect(table.conflicts(shifted(b, wait - 0.01))).not.toEqual([]);
 });
 
-test("earliestFree waits for a standing rider to leave", () => {
-  const table = new Table(wide);
+test("earliestFree waits for a standing rider in a single-file stretch to leave", () => {
+  const table = new Table(narrow);
   table.book(stand("s", 1, 7, 5));
   const b = walk("b", 0, 0, 9, 1);
   const wait = table.earliestFree(b);
-  expect(wait).toBeCloseTo(7 - (5 - reach));
+  // The stander holds the whole single-file stretch until t = 7.
+  expect(wait).toBeCloseTo(7);
   expect(table.conflicts(shifted(b, wait))).toEqual([]);
 });
 

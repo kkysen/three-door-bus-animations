@@ -7,11 +7,14 @@
  *
  * Rules (see `docs/aisle-model.md`, sections 2 and 5):
  * - A rider occupies `x ± HALF_DEPTH`.
- * - Same direction, or either rider standing (`dir` 0): the occupied intervals must stay at least `FOLLOW_GAP` apart.
+ * - Same direction, or two standing riders (`dir` 0): the occupied intervals must stay at least `FOLLOW_GAP` apart.
  * - Opposite directions may pass in a `pass` or `squeeze` stretch.
  *   A `single` stretch is claimed whole by one direction while anyone is in it,
  *   so any opposed pair sharing one at the same time conflicts, however far apart they are.
- *   A standing rider counts as opposed to every mover there.
+ * - A standing rider blocks a mover only in a `single` stretch,
+ *   where it counts as opposed to every mover there (and the follow gap applies).
+ *   In a `squeeze` stretch the mover gets past without waiting, but slower (see `Table.slowZones`);
+ *   in a `pass` stretch it passes at full speed, with no effect.
  * - A `Booking` of zero duration (one point) occupies nothing and never conflicts.
  * - Two bookings by the same rider never conflict, so a rider can be rebooked.
  */
@@ -185,11 +188,21 @@ function breakTimes(a: Booking, b: Booking, lo: number, hi: number): number[] {
   return [...ts].sort((m, n) => m - n);
 }
 
+/** Whether a standing rider at `x` is in (or touching) a single-file stretch. */
+function inSingle(x: number, singles: readonly Stretch[]): boolean {
+  return singles.some(
+    (st) => x > st.x0 - HALF_DEPTH && x < st.x1 + HALF_DEPTH,
+  );
+}
+
 function firstConflict(
   a: Booking,
   b: Booking,
   singles: readonly Stretch[],
 ): Pick<Conflict, "kind" | "t"> | null {
+  // A stander only blocks a mover where the aisle is single-file.
+  const stander = a.dir === 0 && b.dir !== 0 ? a : b.dir === 0 && a.dir !== 0 ? b : null;
+  if (stander && !inSingle(at(stander.points, 0).x, singles)) return null;
   const lo = Math.max(startOf(a), startOf(b));
   const hi = Math.min(endOf(a), endOf(b));
   if (hi - lo <= EPS) return null;
@@ -254,6 +267,15 @@ function timesAt(p: Booking, x: number): number[] {
   return out;
 }
 
+/** While a rider walks through `[x0, x1]` during `[t0, t1]`, their speed is scaled by `factor`. */
+export interface SlowZone {
+  x0: number;
+  x1: number;
+  t0: number;
+  t1: number;
+  factor: number;
+}
+
 export class Table {
   private readonly bookings: Booking[] = [];
   private readonly singles: Stretch[];
@@ -268,6 +290,31 @@ export class Table {
 
   all(): readonly Booking[] {
     return this.bookings;
+  }
+
+  /**
+   * Where a walker passing a stander in a `squeeze` stretch must slow down.
+   * Each zone is the span where a walker's body overlaps the stander's (`x ± 2 * HALF_DEPTH`),
+   * for as long as the stander stands, with the speed factor of that stretch's width.
+   * The table cannot slow a booking itself, since a booking is a path the caller built:
+   * the caller scales its walking speed by `factor` inside each zone, then books the path.
+   */
+  slowZones(): SlowZone[] {
+    const out: SlowZone[] = [];
+    for (const o of this.bookings) {
+      if (o.dir !== 0) continue;
+      const x = at(o.points, 0).x;
+      const st = this.stretches.find((s) => x >= s.x0 && x <= s.x1);
+      if (!st || classify(st.width) !== "squeeze") continue;
+      out.push({
+        x0: x - 2 * HALF_DEPTH,
+        x1: x + 2 * HALF_DEPTH,
+        t0: startOf(o),
+        t1: endOf(o),
+        factor: speedFactor(st.width),
+      });
+    }
+    return out;
   }
 
   /** Every booked rider whose use of the aisle clashes with `b` (one conflict each). */
