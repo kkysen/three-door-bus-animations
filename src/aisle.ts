@@ -1,0 +1,328 @@
+/**
+ * A pure 1D booking table for the bus aisle.
+ * The aisle is a line along the bus (x in metres).
+ * Each rider's use of it is a `Booking`: a piecewise-linear path `x(t)`, a direction, and a time span.
+ * The `Table` records bookings and finds conflicts by exact interval arithmetic on those paths,
+ * not by sampling frames.
+ *
+ * Rules (see `docs/aisle-model.md`, sections 2 and 5):
+ * - A rider occupies `x ± HALF_DEPTH`.
+ * - Same direction, or either rider standing (`dir` 0): the occupied intervals must stay at least `FOLLOW_GAP` apart.
+ * - Opposite directions may pass in a `pass` or `squeeze` stretch.
+ *   A `single` stretch is claimed whole by one direction while anyone is in it,
+ *   so any opposed pair sharing one at the same time conflicts, however far apart they are.
+ *   A standing rider counts as opposed to every mover there.
+ * - A `Booking` of zero duration (one point) occupies nothing and never conflicts.
+ * - Two bookings by the same rider never conflict, so a rider can be rebooked.
+ */
+
+/** Half the body depth (0.28 m), in metres. */
+export const HALF_DEPTH = 0.14;
+/** Body width (shoulders), in metres. */
+export const BODY_WIDTH = 0.48;
+/** Body depth, in metres. */
+export const BODY_DEPTH = 0.28;
+/** Smallest free gap between two occupied intervals going the same way, in metres. */
+export const FOLLOW_GAP = 0.26;
+/** At or above this width two riders pass side by side at full speed. */
+export const PASS_WIDTH = 2 * BODY_WIDTH;
+/** Below this width nobody passes: the stretch is single-file. */
+export const SQUEEZE_WIDTH = 2 * BODY_DEPTH;
+/** Speed factor at `SQUEEZE_WIDTH`; it rises linearly to 1 at `PASS_WIDTH`. */
+export const SQUEEZE_MIN_SPEED = 0.5;
+
+/** Times and positions closer than this count as equal, so touching is not a conflict. */
+const EPS = 1e-9;
+
+export type StretchKind = "pass" | "squeeze" | "single";
+
+/** A part of the aisle from `x0` to `x1` with a constant free width. */
+export interface Stretch {
+  x0: number;
+  x1: number;
+  width: number;
+}
+
+export function classify(width: number): StretchKind {
+  if (width >= PASS_WIDTH) return "pass";
+  if (width >= SQUEEZE_WIDTH) return "squeeze";
+  return "single";
+}
+
+/**
+ * How fast two riders can pass in a stretch of this free width, as a share of full speed:
+ * 1 for `pass`, linear from 0.5 at `SQUEEZE_WIDTH` to 1 at `PASS_WIDTH` for `squeeze`, 0 for `single`.
+ */
+export function speedFactor(width: number): number {
+  switch (classify(width)) {
+    case "pass":
+      return 1;
+    case "single":
+      return 0;
+    case "squeeze": {
+      const u = (width - SQUEEZE_WIDTH) / (PASS_WIDTH - SQUEEZE_WIDTH);
+      return SQUEEZE_MIN_SPEED + (1 - SQUEEZE_MIN_SPEED) * u;
+    }
+  }
+}
+
+export interface AislePoint {
+  t: number;
+  x: number;
+}
+
+export type Direction = 1 | -1 | 0;
+
+/** One rider's use of the aisle from the first point's time to the last's; `x` is linear between points. */
+export interface Booking {
+  rider: string;
+  /** At least one point, with nondecreasing `t`. */
+  points: readonly AislePoint[];
+  /** +1 and -1 are the two ways along the aisle; 0 is standing. */
+  dir: Direction;
+}
+
+/** A booking of a rider walking at constant speed from `x0` at `t0` to `x1`. */
+export function walk(
+  rider: string,
+  t0: number,
+  x0: number,
+  x1: number,
+  speed: number,
+): Booking {
+  const dx = x1 - x0;
+  const t1 = t0 + Math.abs(dx) / speed;
+  return {
+    rider,
+    points: [
+      { t: t0, x: x0 },
+      { t: t1, x: x1 },
+    ],
+    dir: dx > 0 ? 1 : dx < 0 ? -1 : 0,
+  };
+}
+
+/** A booking of a rider standing at `x` from `t0` to `t1`. */
+export function stand(
+  rider: string,
+  t0: number,
+  t1: number,
+  x: number,
+): Booking {
+  return {
+    rider,
+    points: [
+      { t: t0, x },
+      { t: t1, x },
+    ],
+    dir: 0,
+  };
+}
+
+export interface Conflict {
+  /** The booking already in the table that `b` conflicts with. */
+  with: Booking;
+  kind: "follow" | "single";
+  /** When the conflict first happens. */
+  t: number;
+}
+
+function at<T>(xs: readonly T[], i: number): T {
+  const v = xs[i];
+  if (v === undefined) throw new Error(`index ${i} out of range`);
+  return v;
+}
+
+export function startOf(b: Booking): number {
+  return at(b.points, 0).t;
+}
+
+export function endOf(b: Booking): number {
+  return at(b.points, b.points.length - 1).t;
+}
+
+/** Position at time `t`, clamped to the booking's span. */
+export function xAt(b: Booking, t: number): number {
+  const p = b.points;
+  if (t <= at(p, 0).t) return at(p, 0).x;
+  for (let i = 1; i < p.length; i++) {
+    if (t <= at(p, i).t) {
+      const a = at(p, i - 1);
+      const c = at(p, i);
+      return c.t === a.t ? c.x : a.x + ((c.x - a.x) * (t - a.t)) / (c.t - a.t);
+    }
+  }
+  return at(p, p.length - 1).x;
+}
+
+/** `b` shifted `delay` later in time. */
+export function shifted(b: Booking, delay: number): Booking {
+  return { ...b, points: b.points.map((p) => ({ t: p.t + delay, x: p.x })) };
+}
+
+/** The times in [s, e] where `lo < x0 + v (t - s) < hi`, as a range of positive length, or null if empty. */
+function rangeInside(
+  x0: number,
+  v: number,
+  lo: number,
+  hi: number,
+  s: number,
+  e: number,
+): [number, number] | null {
+  if (v === 0) return x0 > lo && x0 < hi ? [s, e] : null;
+  const t1 = s + (lo - x0) / v;
+  const t2 = s + (hi - x0) / v;
+  const ta = Math.max(s, Math.min(t1, t2));
+  const tb = Math.min(e, Math.max(t1, t2));
+  return tb - ta > EPS ? [ta, tb] : null;
+}
+
+/** Sorted unique breakpoint times of both bookings inside [lo, hi], with `lo` and `hi`. */
+function breakTimes(a: Booking, b: Booking, lo: number, hi: number): number[] {
+  const ts = new Set<number>([lo, hi]);
+  for (const p of a.points) if (p.t > lo && p.t < hi) ts.add(p.t);
+  for (const p of b.points) if (p.t > lo && p.t < hi) ts.add(p.t);
+  return [...ts].sort((m, n) => m - n);
+}
+
+function firstConflict(
+  a: Booking,
+  b: Booking,
+  singles: readonly Stretch[],
+): Pick<Conflict, "kind" | "t"> | null {
+  const lo = Math.max(startOf(a), startOf(b));
+  const hi = Math.min(endOf(a), endOf(b));
+  if (hi - lo <= EPS) return null;
+  const opposed =
+    a.dir !== b.dir && (a.dir === 0 || b.dir === 0 || a.dir === -b.dir);
+  const reach = FOLLOW_GAP + 2 * HALF_DEPTH;
+  const ts = breakTimes(a, b, lo, hi);
+  let best: Pick<Conflict, "kind" | "t"> | null = null;
+  const note = (kind: Conflict["kind"], t: number) => {
+    if (best === null || t < best.t) best = { kind, t };
+  };
+  for (let i = 1; i < ts.length; i++) {
+    const s = at(ts, i - 1);
+    const e = at(ts, i);
+    if (e - s <= EPS) continue;
+    const xa = xAt(a, s);
+    const xb = xAt(b, s);
+    const va = (xAt(a, e) - xa) / (e - s);
+    const vb = (xAt(b, e) - xb) / (e - s);
+    const follow =
+      a.dir * b.dir === -1
+        ? null
+        : rangeInside(xa - xb, va - vb, -reach, reach, s, e);
+    if (follow) note("follow", follow[0]);
+    if (opposed) {
+      for (const st of singles) {
+        const ra = rangeInside(
+          xa,
+          va,
+          st.x0 - HALF_DEPTH,
+          st.x1 + HALF_DEPTH,
+          s,
+          e,
+        );
+        const rb =
+          ra &&
+          rangeInside(xb, vb, st.x0 - HALF_DEPTH, st.x1 + HALF_DEPTH, s, e);
+        if (ra && rb && Math.min(ra[1], rb[1]) - Math.max(ra[0], rb[0]) > EPS) {
+          note("single", Math.max(ra[0], rb[0]));
+        }
+      }
+    }
+  }
+  return best;
+}
+
+/** Times when the path of `p` is at position `x`. */
+function timesAt(p: Booking, x: number): number[] {
+  const out: number[] = [];
+  const q = p.points;
+  for (let i = 1; i < q.length; i++) {
+    const a = at(q, i - 1);
+    const c = at(q, i);
+    if (c.t <= a.t) continue;
+    if (c.x === a.x) {
+      if (a.x === x) out.push(a.t, c.t);
+    } else {
+      const u = (x - a.x) / (c.x - a.x);
+      if (u >= 0 && u <= 1) out.push(a.t + u * (c.t - a.t));
+    }
+  }
+  return out;
+}
+
+export class Table {
+  private readonly bookings: Booking[] = [];
+  private readonly singles: Stretch[];
+
+  constructor(readonly stretches: readonly Stretch[]) {
+    this.singles = stretches.filter((s) => classify(s.width) === "single");
+  }
+
+  book(b: Booking): void {
+    this.bookings.push(b);
+  }
+
+  all(): readonly Booking[] {
+    return this.bookings;
+  }
+
+  /** Every booked rider whose use of the aisle clashes with `b` (one conflict each). */
+  conflicts(b: Booking): Conflict[] {
+    const out: Conflict[] = [];
+    for (const o of this.bookings) {
+      if (o.rider === b.rider) continue;
+      const c = firstConflict(b, o, this.singles);
+      if (c) out.push({ with: o, ...c });
+    }
+    return out;
+  }
+
+  /**
+   * The smallest delay >= 0 after which `b`, shifted later in time, has no conflict.
+   * Exact: the answer is always a delay that lines up two breakpoints,
+   * puts a breakpoint at exactly the follow gap from the other rider,
+   * or lines up the two riders at a single-file stretch's edge.
+   * Those are tried in order and the first conflict-free one is returned.
+   */
+  earliestFree(b: Booking): number {
+    if (this.conflicts(b).length === 0) return 0;
+    const cands = new Set<number>();
+    const add = (d: number) => {
+      if (d > EPS) cands.add(d);
+    };
+    const reach = FOLLOW_GAP + 2 * HALF_DEPTH;
+    const edges = this.singles.flatMap((s) => [
+      s.x0 - HALF_DEPTH,
+      s.x1 + HALF_DEPTH,
+    ]);
+    const bStart = startOf(b);
+    for (const o of this.bookings) {
+      if (o.rider === b.rider) continue;
+      for (const pb of b.points) for (const po of o.points) add(po.t - pb.t);
+      for (const po of o.points) {
+        for (const sign of [-1, 1]) {
+          for (const tb of timesAt(b, po.x + sign * reach)) add(po.t - tb);
+        }
+      }
+      for (const pb of b.points) {
+        for (const sign of [-1, 1]) {
+          for (const to of timesAt(o, pb.x + sign * reach)) add(to - pb.t);
+        }
+      }
+      for (const x of edges) {
+        for (const tb of timesAt(b, x)) {
+          for (const to of timesAt(o, x)) add(to - tb);
+        }
+      }
+      add(endOf(o) - bStart);
+    }
+    for (const d of [...cands].sort((m, n) => m - n)) {
+      if (this.conflicts(shifted(b, d)).length === 0) return d;
+    }
+    return Math.max(0, ...this.bookings.map((o) => endOf(o))) - bStart;
+  }
+}
