@@ -1,17 +1,17 @@
-// A 1D planner for riders getting off a bus: each rider's whole route, timed backward from their door time,
-// with the aisle leg booked in an aisle `Table` so no rider follows another too close.
+// A 1D planner for riders getting off a bus, by the greedy clamp of `docs/aisle-model.md`, section 5.
+// Riders are planned one at a time, latest door time first, with time running backward:
+// each walks the aisle as fast as its speed allows, but never closer than `GAP` behind a rider planned before it
+// going the same way, and every wait is known from that order, never found by searching.
 // It reads only positions along the bus and across it, never bodies, and is not wired into `simulate` yet.
 
 import {
+  BODY_WIDTH,
   classify,
-  endOf,
-  type Booking,
-  stand,
-  stretchesOf,
+  FOLLOW_GAP,
+  HALF_DEPTH,
   speedFactor,
   SQUEEZE_MIN_SPEED,
-  Table,
-  xAt,
+  stretchesOf,
   type Stretch,
 } from "./aisle.ts";
 import {
@@ -28,240 +28,426 @@ import {
   type Track,
 } from "./sim.ts";
 
-/** A stayer this close to the aisle line, m, stands on it. */
+/** Centre to centre, m, that two riders going the same way along the aisle keep: shoulders plus the follow gap. */
+export const GAP = BODY_WIDTH + FOLLOW_GAP;
+/** A rider this close to the aisle line, m, is on it. */
 const ON_LINE = 0.01;
 /** A stayer within this far of the aisle line, m, but off it, stands in a spot beside the aisle. */
 const BESIDE = 0.4;
-/** Spacing of the grid the speed profile is integrated on, m. */
+/** Spacing of the grid the speed profiles are integrated on, m. */
 const GRID = 0.01;
 /** How far past the door a rider steps before walking away along the curb, m. */
 const STEP_OUT = 0.5;
-/** How far, m, each rider waiting behind another in a lane stands from the one in front. */
+/** How far, m, each rider waiting in a door's well stands behind the one in front. */
 const WAIT_SPACING = 0.3;
-
-/** A rider's place in a door's well and when they hold it: from `from` (arriving earlier than the booking) to `to` (leaving), s. */
-export interface WaitSpot {
-  lane: number;
-  slot: number;
-  y: number;
-  from: number;
-  to: number;
-}
-
-/** How far past the aisle line, m, the nearest a rider waiting in a door's well stands. */
-const WELL_FROM_AISLE = 0.3;
+/** How far inside the door, m, the front of a door's waiting column stands. */
+const DOOR_CLEAR = 0.25;
 /** How fast a rider who has walked off fades out, per second. */
 const FADE = 0.8;
+/** Positions this close, m, count as equal. */
+const EPS = 1e-9;
 
-/** A rider's route from home to the end of the curb walk-away, timed from rest to rest. */
-interface Route {
-  pts: Point[];
-  /** Distance along the route at each point. */
-  cum: number[];
-  /** Distance along the route of the door, and of the aisle leg's start and end. */
-  door: number;
-  aisleFrom: number;
-  aisleTo: number;
-  /** Time from the start at each grid distance, and the grid itself. */
+/** +1 and -1 are the two ways along the aisle; 0 is a leg of zero length, which counts as both. */
+export type Direction = 1 | -1 | 0;
+
+/**
+ * A rider getting off's aisle leg, forward in time, on the frame grid (frame `k` is at `-LEAD + k * DT`, and may be negative):
+ * up from their row onto the aisle line at frame `up`, walking, and at their lane point at frame `arrive`.
+ */
+export interface AisleLeg {
+  rider: number;
+  lane: number;
+  /** Forward, from the row toward the lane point. */
+  dir: Direction;
+  row: number;
+  laneX: number;
+  up: number;
+  arrive: number;
+  /** Position along the bus on each frame from `up` to `arrive`. */
+  x: Float64Array;
+}
+
+/**
+ * Where `leg`'s rider blocks a rider getting on at frame `k` (section 5.4):
+ * their row before they get up, their position while walking, and no limit (`null`) once in the well.
+ */
+export function forwardBlocking(leg: AisleLeg, k: number): number | null {
+  if (k < leg.up) return leg.row;
+  if (k > leg.arrive) return null;
+  return leg.x[k - leg.up] as number;
+}
+
+/** A speed profile along a path of length `total`, from rest to rest: time from the start at each grid point. */
+interface Profile {
+  total: number;
+  ds: number;
   s: Float64Array;
   tau: Float64Array;
 }
 
-function pointAt(r: Route, d: number): { p: Point; seg: number } {
+/** The fastest walk of `total` m from rest to rest, at most `cap(s)` m/s at `s`, speeding up and slowing at `STRIDE`. */
+function profileOf(total: number, cap: (s: number) => number): Profile {
+  const n = Math.max(2, Math.ceil(total / GRID));
+  const ds = total / n;
+  const s = new Float64Array(n + 1);
+  const v2 = new Float64Array(n + 1);
+  for (let i = 0; i <= n; i++) {
+    s[i] = i * ds;
+    v2[i] = cap(i * ds) ** 2;
+  }
+  v2[0] = 0;
+  for (let i = 1; i <= n; i++)
+    v2[i] = Math.min(v2[i] as number, (v2[i - 1] as number) + 2 * STRIDE * ds);
+  v2[n] = 0;
+  for (let i = n - 1; i >= 0; i--)
+    v2[i] = Math.min(v2[i] as number, (v2[i + 1] as number) + 2 * STRIDE * ds);
+  const tau = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) {
+    const v = Math.sqrt(v2[i] as number) + Math.sqrt(v2[i + 1] as number);
+    tau[i + 1] = (tau[i] as number) + (v > 0 ? (2 * ds) / v : 0);
+  }
+  return { total, ds, s, tau };
+}
+
+/** The time from the start to reaching `d`. */
+function timeTo(r: Profile, d: number): number {
+  if (r.total <= 0) return 0;
+  const u = Math.min(r.s.length - 1, Math.max(0, d / r.ds));
+  const i = Math.min(r.s.length - 2, Math.floor(u));
+  const f = u - i;
+  return (r.tau[i] as number) * (1 - f) + (r.tau[i + 1] as number) * f;
+}
+
+/** The distance reached `t` s after the start. */
+function distanceAt(r: Profile, t: number): number {
+  const last = r.tau.length - 1;
+  if (t <= 0 || r.total <= 0) return 0;
+  if (t >= (r.tau[last] as number)) return r.total;
+  let lo = 0;
+  let hi = last;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if ((r.tau[mid] as number) <= t) lo = mid;
+    else hi = mid;
+  }
+  const t0 = r.tau[lo] as number;
+  const t1 = r.tau[hi] as number;
+  const s0 = r.s[lo] as number;
+  const s1 = r.s[hi] as number;
+  return t1 === t0 ? s0 : s0 + ((s1 - s0) * (t - t0)) / (t1 - t0);
+}
+
+/** The time of the end of a profile, s. */
+const durationOf = (r: Profile): number => r.tau[r.tau.length - 1] as number;
+
+/** A polyline route walked at full speed from rest to rest. */
+interface Route {
+  pts: Point[];
+  cum: number[];
+  prof: Profile;
+}
+
+function routeOf(points: Point[]): Route {
+  const pts: Point[] = [];
+  for (const q of points) {
+    const a = pts[pts.length - 1];
+    if (a === undefined || Math.hypot(q.x - a.x, q.y - a.y) > EPS) pts.push(q);
+  }
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1] as Point;
+    const b = pts[i] as Point;
+    cum.push((cum[i - 1] as number) + Math.hypot(b.x - a.x, b.y - a.y));
+  }
+  const total = cum[cum.length - 1] as number;
+  return { pts, cum, prof: profileOf(total, () => WALK) };
+}
+
+function pointAt(r: Route, d: number): Point {
   const n = r.pts.length;
+  if (n === 1) return r.pts[0] as Point;
   let seg = 0;
   while (seg < n - 2 && d > (r.cum[seg + 1] as number)) seg++;
   const a = r.pts[seg] as Point;
   const b = r.pts[seg + 1] as Point;
   const len = (r.cum[seg + 1] as number) - (r.cum[seg] as number);
-  const u = len === 0 ? 0 : Math.min(1, Math.max(0, (d - (r.cum[seg] as number)) / len));
-  return { p: { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u }, seg };
+  const u =
+    len === 0
+      ? 0
+      : Math.min(1, Math.max(0, (d - (r.cum[seg] as number)) / len));
+  return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
 }
 
-/** The distance reached `tau` s after the start: linear between the grid's points. */
-function distanceAt(r: Route, tau: number): number {
-  const last = r.tau.length - 1;
-  if (tau <= 0) return 0;
-  if (tau >= (r.tau[last] as number)) return r.s[last] as number;
-  let lo = 0;
-  let hi = last;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if ((r.tau[mid] as number) <= tau) lo = mid;
-    else hi = mid;
-  }
-  const t0 = r.tau[lo] as number;
-  const t1 = r.tau[hi] as number;
-  const s0 = r.s[lo] as number;
-  const s1 = r.s[hi] as number;
-  return t1 === t0 ? s0 : s0 + ((s1 - s0) * (tau - t0)) / (t1 - t0);
+/** A rider getting off once planned: the frames and times of each piece of their way out. */
+interface Plan {
+  i: number;
+  p: RiderSetup;
+  leg: AisleLeg;
+  /** Backward, from the lane point toward the row: the opposite of `leg.dir`. */
+  back: Direction;
+  lo: number;
+  hi: number;
+  /** When they start getting up, s. */
+  getUp: number;
+  side: Route;
+  out: Route;
+  /** When they leave the front of the waiting column for the door, s, and its frame (the first on `out`). */
+  leave: number;
+  leaveFrame: number;
 }
 
-/** The time from the start to reaching distance `d`. */
-function timeTo(r: Route, d: number): number {
-  const last = r.s.length - 1;
-  let lo = 0;
-  let hi = last;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if ((r.s[mid] as number) <= d) lo = mid;
-    else hi = mid;
-  }
-  const s0 = r.s[lo] as number;
-  const s1 = r.s[hi] as number;
-  const t0 = r.tau[lo] as number;
-  const t1 = r.tau[hi] as number;
-  return s1 === s0 ? t0 : t0 + ((t1 - t0) * (d - s0)) / (s1 - s0);
-}
-
-/** The tracks of `setup`'s riders, from `-LEAD` to `end`, the aisle bookings they were planned against, and how long each rider who waits in a door's well waits, s. */
+/** The tracks of `setup`'s riders from `-LEAD` to `end`, how long each waits in a door's well, s (0 if not getting off), and the aisle legs of riders getting off. */
 export function planned(
   setup: Setup,
   end: number,
-): { tracks: Track[]; table: Table; waits: number[]; spots: WaitSpot[] } {
+): { tracks: Track[]; waits: number[]; legs: AisleLeg[] } {
   const bus = setup.bus;
   const W = bus.width;
   const L = bus.length;
   const aisle = W / 2;
   const t0 = -LEAD;
   const frames = Math.round(-t0 / DT) + Math.ceil(end / DT) + 1;
+  const timeOf = (k: number): number => t0 + k * DT;
   const stretches = stretchesOf(bus);
-  const table = new Table(stretches);
-
-  // Stayers on the aisle line stand in the way; stayers beside it narrow the stretch they stand in.
-  const narrowed = new Set<Stretch>();
-  setup.riders.forEach((p, i) => {
-    if (p.kind !== "stay") return;
-    const dy = Math.abs(p.home.y - aisle);
-    if (dy <= ON_LINE) table.book(stand(`stay${i}`, t0, end, p.home.x));
-    else if (dy <= BESIDE) {
-      const st = stretches.find((s) => p.home.x >= s.x0 && p.home.x <= s.x1);
-      if (st) narrowed.add(st);
-    }
-  });
-  const zones = table.slowZones();
-
+  // Fact 1 of 5.1: opposite directions always pass, as no stretch is single-file.
+  for (const st of stretches)
+    if (classify(st.width) === "single")
+      throw new Error(
+        `single-file stretch at ${st.x0}..${st.x1} m, ${st.width} m wide`,
+      );
   const stretchAt = (x: number): Stretch | undefined =>
     stretches.find((s) => x >= s.x0 && x <= s.x1);
-  /** Whether a rider at `x` on the aisle line is in a squeeze stretch, or one narrowed by a stayer beside it. */
+
+  // Fact 2: speed depends only on position. A stayer on the aisle line in a squeeze stretch slows passers there;
+  // a stayer beside the aisle narrows its whole stretch to a squeeze.
+  const narrowed = new Set<Stretch>();
+  const zones: { x0: number; x1: number; factor: number }[] = [];
+  for (const p of setup.riders) {
+    if (p.kind !== "stay") continue;
+    const dy = Math.abs(p.home.y - aisle);
+    const st = stretchAt(p.home.x);
+    if (st === undefined) continue;
+    if (dy <= ON_LINE) {
+      if (classify(st.width) === "squeeze")
+        zones.push({
+          x0: p.home.x - 2 * HALF_DEPTH,
+          x1: p.home.x + 2 * HALF_DEPTH,
+          factor: speedFactor(st.width),
+        });
+    } else if (dy <= BESIDE) narrowed.add(st);
+  }
+  /** Whether a rider on the aisle line at `x` is squeezing past: in a squeeze stretch, or one a stayer narrows. */
   const squeezed = (x: number): boolean => {
     const st = stretchAt(x);
-    if (!st) return false;
-    const kind = classify(st.width);
-    if (kind === "single")
-      throw new Error(`single-file stretch at ${st.x0}..${st.x1}`);
-    return kind === "squeeze" || narrowed.has(st);
+    return (
+      st !== undefined && (classify(st.width) === "squeeze" || narrowed.has(st))
+    );
   };
   /** The share of `WALK` a rider on the aisle line at `x` can keep up. */
   const factorAt = (x: number): number => {
-    let f = 1;
     const st = stretchAt(x);
-    if (st && squeezed(x))
-      f =
-        classify(st.width) === "squeeze"
-          ? speedFactor(st.width)
-          : SQUEEZE_MIN_SPEED;
-    for (const z of zones) if (x >= z.x0 && x <= z.x1) f = Math.min(f, z.factor);
+    let f = 1;
+    if (st !== undefined && classify(st.width) === "squeeze")
+      f = speedFactor(st.width);
+    else if (st !== undefined && narrowed.has(st)) f = SQUEEZE_MIN_SPEED;
+    for (const z of zones)
+      if (x >= z.x0 && x <= z.x1) f = Math.min(f, z.factor);
     return f;
   };
 
-  /**
-   * `plain`: home to the end of the curb walk-away.
-   * `toWait`: home to the waiting point in the door's well, off the aisle.
-   * `fromWait`: from the waiting point to the end of the curb walk-away.
-   */
-  const routeOf = (
-    p: RiderSetup,
-    mode: "plain" | "toWait" | "fromWait",
-    slot = 0,
-  ): Route => {
-    const lane = setup.lanes[p.lane];
-    if (lane === undefined) throw new Error(`no lane ${p.lane}`);
-    const lx = lane.laneX;
-    const out = 1.4 + p.away;
-    const room = p.side > 0 ? L + BEHIND - RIDER_REACH - lx : out;
-    const reach = Math.min(1, room / out);
-    const wait: Point = {
-      x: lx,
-      y: (aisle + WELL_FROM_AISLE + W) / 2 - WAIT_SPACING * slot,
+  /** Where each lane's waiting column runs, from its front by the door: down the door's line to the aisle, then along the aisle line within the door's full-width stretch. */
+  const columns = setup.lanes.map((lane) => {
+    const front: Point = { x: lane.laneX, y: W - DOOR_CLEAR };
+    const toward = Math.sign(lane.laneX - lane.door.x) || 1;
+    const st = stretchAt(lane.laneX);
+    const stop = st === undefined ? lane.laneX : toward > 0 ? st.x1 : st.x0;
+    return {
+      front,
+      toward,
+      /** Distance along the column from its front to the lane point on the aisle line, and to the column's far end. */
+      lanePoint: front.y - aisle,
+      far: front.y - aisle + Math.max(0, toward * (stop - lane.laneX)),
     };
-    if (wait.y < aisle + WELL_FROM_AISLE - 1e-9)
-      throw new Error(`lane ${p.lane} has no place ${slot} in the well`);
-    const pts: Point[] = [mode === "fromWait" ? wait : p.home];
-    const mark = { aisleFrom: -1, aisleTo: -1, door: -1 };
-    const go = (q: Point, name?: keyof typeof mark): void => {
-      const a = pts[pts.length - 1] as Point;
-      if (Math.hypot(q.x - a.x, q.y - a.y) > 1e-9) pts.push(q);
-      if (name) mark[name] = pts.length - 1;
-    };
-    if (mode !== "fromWait") {
-      go({ x: p.home.x, y: aisle }, "aisleFrom");
-      go({ x: lx, y: aisle }, "aisleTo");
-    }
-    if (mode === "toWait") {
-      go(wait);
-      mark.door = pts.length - 1;
-    } else {
-      go({ x: lx, y: W }, "door");
-      go({ x: lx, y: W + STEP_OUT });
-      go({ x: lx + p.side * out * reach, y: W + STEP_OUT });
-    }
-    const cum = [0];
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1] as Point;
-      const b = pts[i] as Point;
-      cum.push((cum[i - 1] as number) + Math.hypot(b.x - a.x, b.y - a.y));
-    }
-    const total = cum[cum.length - 1] as number;
-    // Speed along the route: `WALK`, scaled in a squeeze, and ramped at `STRIDE` from and to rest.
-    const n = Math.max(2, Math.ceil(total / GRID));
-    const ds = total / n;
-    const s = new Float64Array(n + 1);
-    const cap2 = new Float64Array(n + 1);
-    const at = (i: number): number => (i < 0 ? -1 : (cum[i] as number));
-    const base: Route = {
-      pts,
-      cum,
-      door: at(mark.door),
-      aisleFrom: at(mark.aisleFrom),
-      aisleTo: at(mark.aisleTo),
-      s,
-      tau: new Float64Array(n + 1),
-    };
-    for (let i = 0; i <= n; i++) {
-      const si = i * ds;
-      s[i] = si;
-      const onAisle =
-        base.aisleFrom >= 0 && si >= base.aisleFrom && si <= base.aisleTo;
-      const f = onAisle ? factorAt(pointAt(base, si).p.x) : 1;
-      cap2[i] = (WALK * f) ** 2;
-    }
-    const v2 = new Float64Array(n + 1);
-    v2[0] = 0;
-    for (let i = 1; i <= n; i++)
-      v2[i] = Math.min(cap2[i] as number, (v2[i - 1] as number) + 2 * STRIDE * ds);
-    v2[n] = 0;
-    for (let i = n - 1; i >= 0; i--)
-      v2[i] = Math.min(v2[i] as number, (v2[i + 1] as number) + 2 * STRIDE * ds);
-    for (let i = 0; i < n; i++) {
-      const va = Math.sqrt(v2[i] as number);
-      const vb = Math.sqrt(v2[i + 1] as number);
-      base.tau[i + 1] = (base.tau[i] as number) + (2 * ds) / (va + vb);
-    }
-    return base;
+  });
+  const columnPoint = (lane: number, f: number): Point => {
+    const c = columns[lane];
+    if (c === undefined) throw new Error(`no lane ${lane}`);
+    if (f <= c.lanePoint) return { x: c.front.x, y: c.front.y - f };
+    return { x: c.front.x + c.toward * (f - c.lanePoint), y: aisle };
+  };
+  /** Frames a rider in the well takes to close up one place in the column. */
+  const closeUp = Math.ceil(WAIT_SPACING / (WALK * DT) - EPS);
+
+  /** `w` is in the way of `v`: in its row, between it and the aisle, both off the aisle line (section 5.5). */
+  const inWay = (w: Point, v: Point): boolean =>
+    Math.abs(w.y - aisle) > ON_LINE &&
+    Math.abs(v.y - aisle) > ON_LINE &&
+    Math.abs(w.x - v.x) < 0.05 &&
+    (w.y - aisle) * (v.y - aisle) >= 0 &&
+    Math.abs(w.y - aisle) < Math.abs(v.y - aisle);
+
+  const roundT = (t: number): number => t0 + Math.round((t - t0) / DT) * DT;
+  const offs = setup.riders
+    .map((p, i) => ({ p, i, door: roundT(p.end) }))
+    .filter(({ p }) => p.kind === "off");
+  // The row-order precondition (setup rule 2 of 5.6): the rider in the way has a door time no later than the other's.
+  for (const a of offs)
+    for (const b of offs)
+      if (a !== b && inWay(a.p.home, b.p.home) && a.door > b.door + EPS)
+        throw new Error(
+          `rider ${a.i} is in the way of rider ${b.i} but goes through the door at ${a.door.toFixed(2)} s, after ${b.door.toFixed(2)} s`,
+        );
+  // Latest door time first; among equal door times, deepest in the row first.
+  const order = [...offs].sort(
+    (a, b) =>
+      b.door - a.door ||
+      Math.abs(b.p.home.y - aisle) - Math.abs(a.p.home.y - aisle) ||
+      a.i - b.i,
+  );
+
+  const plans: Plan[] = [];
+  /** Where planned rider `o` blocks, backward, at frame `k`: their lane point while in the well, their position while walking, and no limit (`null`) once at their row. */
+  const backBlock = (o: Plan, k: number): number | null => {
+    if (k > o.leg.arrive) return o.leg.laneX;
+    if (k < o.leg.up) return null;
+    return o.leg.x[k - o.leg.up] as number;
   };
 
-  /** `r`'s aisle leg as a booking, for a rider who starts `start` s into the stop. */
-  const bookingOf = (name: string, r: Route, start: number): Booking => {
-    const t1 = timeTo(r, r.aisleFrom);
-    const t2 = timeTo(r, r.aisleTo);
-    const points = [{ t: start + t1, x: pointAt(r, r.aisleFrom).p.x }];
-    for (let t = t1 + DT; t < t2; t += DT)
-      points.push({ t: start + t, x: pointAt(r, distanceAt(r, t)).p.x });
-    points.push({ t: start + t2, x: pointAt(r, r.aisleTo).p.x });
-    const dx = (points[points.length - 1]?.x ?? 0) - (points[0]?.x ?? 0);
-    return { rider: name, points, dir: dx > 0 ? 1 : dx < 0 ? -1 : 0 };
-  };
+  for (const { p, i, door } of order) {
+    const lane = setup.lanes[p.lane];
+    const col = columns[p.lane];
+    if (lane === undefined || col === undefined)
+      throw new Error(`no lane ${p.lane}`);
+    const laneX = lane.laneX;
+    const row = p.home.x;
+    const dx = laneX - row;
+    const dir: Direction = Math.abs(dx) <= EPS ? 0 : dx > 0 ? 1 : -1;
+    const back = -dir as Direction;
+    const S = Math.abs(dx);
+    const lo = Math.min(row, laneX);
+    const hi = Math.max(row, laneX);
+
+    // From the front of the column through the door and along the curb, timed to be at the door at the door time.
+    const awayLen = 1.4 + p.away;
+    const room = p.side > 0 ? L + BEHIND - RIDER_REACH - laneX : awayLen;
+    const reach = Math.min(1, room / awayLen);
+    const out = routeOf([
+      col.front,
+      { x: laneX, y: W },
+      { x: laneX, y: W + STEP_OUT },
+      { x: laneX + p.side * awayLen * reach, y: W + STEP_OUT },
+    ]);
+    const leave = door - timeTo(out.prof, DOOR_CLEAR);
+    const leaveFrame = Math.ceil((leave - t0) / DT - EPS);
+
+    // The latest frame they can reach their lane point: in time to walk up the column to its front before they leave,
+    // no later than any later rider of their channel (arriving in order),
+    // and early enough to be out of their row before anyone they are in the way of gets up (leaving a row in order).
+    // The last holds without a search because a clamped walk is never shorter than the free walk (`free` frames):
+    // each frame the walker gets at most as far as the free profile goes from where it is.
+    const aisleProf = profileOf(S, (u) => WALK * factorAt(row + dir * (S - u)));
+    // `u` is measured backward, from the lane point toward the row, where the row end is `S`.
+    const G = (u: number): number =>
+      Math.min(S, distanceAt(aisleProf, timeTo(aisleProf, u) + DT));
+    let free = 0;
+    for (let u = 0; u < S - EPS; u = G(u)) free++;
+    let cap = leaveFrame - 1 - Math.ceil(col.lanePoint / (WALK * DT) - EPS);
+    for (const o of plans) {
+      if (o.p.lane === p.lane) cap = Math.min(cap, o.leg.arrive);
+      if (inWay(p.home, o.p.home))
+        cap = Math.min(cap, Math.floor((o.getUp - t0) / DT + EPS) + free);
+    }
+
+    // Leaders: planned riders going the same way, or with a leg of zero length, whose legs overlap within `GAP`.
+    const leaders = plans.filter(
+      (o) =>
+        (dir === 0 || o.back === 0 || o.back === back) &&
+        o.lo <= hi + GAP &&
+        o.hi >= lo - GAP,
+    );
+    // Backward, a rider is behind each leader by `GAP` in the direction from its lane point toward its row,
+    // so read forward it is ahead of them, as it goes through the door first.
+    /** How far from the lane point toward the row, m, the rider may be at frame `k`; negative means wait in the well. */
+    const boundAt = (k: number): number => {
+      let b = Infinity;
+      for (const o of leaders) {
+        const x = backBlock(o, k);
+        if (x === null) continue;
+        if (dir !== 0) b = Math.min(b, back * (x - laneX) - GAP);
+        else if (o.back !== 0) b = Math.min(b, o.back * (x - laneX) - GAP);
+        // Two legs of zero length within `GAP` of each other: wait until the other is done.
+        else b = -1;
+      }
+      return b;
+    };
+
+    let k = cap;
+    while (boundAt(k) < 0) k--;
+    const arrive = k;
+    const xs: number[] = [laneX];
+    let u = 0;
+    let v = 0;
+    while (u < S - EPS) {
+      k--;
+      const b = boundAt(k);
+      let next = Math.min(
+        G(u),
+        u + (v + STRIDE * DT) * DT,
+        u + DT * Math.sqrt(2 * STRIDE * Math.max(0, b - u)),
+        b,
+      );
+      next = Math.max(u, next >= S - EPS ? S : next);
+      v = (next - u) / DT;
+      u = next;
+      xs.push(laneX + back * u);
+    }
+    const up = k;
+    xs.reverse();
+    const side = routeOf([p.home, { x: row, y: aisle }]);
+    const leg: AisleLeg = {
+      rider: i,
+      lane: p.lane,
+      dir,
+      row,
+      laneX,
+      up,
+      arrive,
+      x: Float64Array.from(xs),
+    };
+    plans.push({
+      i,
+      p,
+      leg,
+      back,
+      lo,
+      hi,
+      getUp: timeOf(up) - durationOf(side.prof),
+      side,
+      out,
+      leave,
+      leaveFrame,
+    });
+  }
+
+  // Each channel's column: a waiter's place is the number of riders in the channel who arrived before them
+  // and have not yet left, which, as they arrive in door order, are those with earlier door times still there.
+  const byLane = new Map<number, Plan[]>();
+  for (const o of plans) {
+    const list = byLane.get(o.p.lane) ?? [];
+    list.push(o);
+    byLane.set(o.p.lane, list);
+  }
+  for (const list of byLane.values()) {
+    list.sort((a, b) => a.leaveFrame - b.leaveFrame);
+    for (let n = 1; n < list.length; n++) {
+      const a = list[n - 1] as Plan;
+      const b = list[n] as Plan;
+      if (b.leaveFrame - a.leaveFrame <= closeUp)
+        throw new Error(
+          `riders ${a.i} and ${b.i} leave lane ${a.p.lane} ${((b.leaveFrame - a.leaveFrame) * DT).toFixed(2)} s apart, too soon to close up`,
+        );
+    }
+  }
 
   const tracks: Track[] = setup.riders.map((p) => ({
     kind: p.kind,
@@ -271,106 +457,93 @@ export function planned(
     heading: new Float32Array(frames).fill(p.heading),
     opacity: new Float32Array(frames).fill(1),
   }));
-  const waits: number[] = [];
-  const spots: WaitSpot[] = [];
+  const waits = setup.riders.map(() => 0);
 
-  const order = setup.riders
-    .map((p, i) => ({ p, i }))
-    .filter(({ p }) => p.kind === "off")
-    .sort((a, b) => a.p.end - b.p.end || a.i - b.i);
-  for (const { p, i } of order) {
-    const name = `off${i}`;
-    // Timed backward from the door time.
-    const plain = routeOf(p, "plain");
-    const start = p.end - timeTo(plain, plain.door);
-    const b = bookingOf(name, plain, start);
-    const pieces: { r: Route; start: number }[] = [];
-    if (table.conflicts(b).length === 0) {
-      table.book(b);
-      pieces.push({ r: plain, start });
-    } else {
-      // An earlier booking is in the way: walk in earlier, step off the aisle into the door's well,
-      // wait there at rest, and go through the door at the door time.
-      // Riders in one lane wait in a column: the next place back from the door
-      // is the first one no earlier waiter there holds at an overlapping time.
+  for (const o of plans) {
+    const { p, leg, side, out, leave, leaveFrame } = o;
+    const col = columns[p.lane];
+    if (col === undefined) throw new Error(`no lane ${p.lane}`);
+    const ahead = (byLane.get(p.lane) ?? []).filter(
+      (a) => a.leaveFrame < leaveFrame,
+    );
+    // Distance along the column from its front, on each frame from arriving to leaving.
+    const inWell = new Float64Array(leaveFrame - leg.arrive);
+    let f = col.lanePoint;
+    if (inWell.length > 0) inWell[0] = f;
+    for (let k = leg.arrive + 1; k < leaveFrame; k++) {
       let slot = 0;
-      let to: Route;
-      let from: Route;
-      let leave: number;
-      let s: number;
-      let bk: Booking;
-      for (;; slot++) {
-        to = routeOf(p, "toWait", slot);
-        from = routeOf(p, "fromWait", slot);
-        leave = p.end - timeTo(from, from.door);
-        s = Math.min(start, leave - (to.tau[to.tau.length - 1] as number));
-        for (let n = 0; ; n++) {
-          bk = bookingOf(name, to, s);
-          const advance = table.latestStart(bk);
-          if (advance <= 1e-9) break;
-          if (n > 50) throw new Error(`rider ${i} finds no clear start`);
-          s -= advance;
-        }
-        const [mine, till] = [s, leave];
-        if (
-          !spots.some(
-            (o) => o.lane === p.lane && o.slot === slot && o.from < till && mine < o.to,
-          )
-        )
-          break;
-      }
-      table.book(bk);
-      pieces.push({ r: to, start: s }, { r: from, start: leave });
-      waits.push(leave - (s + (to.tau[to.tau.length - 1] as number)));
-      const spot = to.pts[to.pts.length - 1] as Point;
-      spots.push({ lane: p.lane, slot, y: spot.y, from: s, to: leave });
+      for (const a of ahead) if (a.leaveFrame > k) slot++;
+      const target = slot * WAIT_SPACING;
+      if (target > col.far + EPS)
+        throw new Error(
+          `lane ${p.lane}'s column has no place ${slot} for rider ${o.i}`,
+        );
+      const step = WALK * DT;
+      f = f > target ? Math.max(target, f - step) : Math.min(target, f + step);
+      inWell[k - leg.arrive] = f;
     }
+    if (inWell.length > 0 && (inWell[inWell.length - 1] as number) > EPS)
+      throw new Error(
+        `rider ${o.i} is not at the front of lane ${p.lane}'s column by ${leave.toFixed(2)} s`,
+      );
+    waits[o.i] = Math.max(0, leave - timeOf(leg.arrive) - col.lanePoint / WALK);
 
-    const tr = tracks[i] as Track;
-    const first = pieces[0] as { r: Route; start: number };
-    const last = pieces[pieces.length - 1] as { r: Route; start: number };
-    const lastTotal = last.r.tau[last.r.tau.length - 1] as number;
-    // Facing: along the route, or sideways to the aisle in a squeeze, turning at `TURN`.
-    const faceAt = (r: Route, tau: number): number => {
-      const d = distanceAt(r, tau);
-      const { p: q, seg } = pointAt(r, d);
-      if (r.aisleFrom >= 0 && d >= r.aisleFrom && d <= r.aisleTo && squeezed(q.x))
-        return Math.PI / 2;
-      const a = r.pts[seg] as Point;
-      const c = r.pts[seg + 1] as Point;
-      return Math.atan2(c.y - a.y, c.x - a.x);
-    };
-    let heading =
-      first.start < t0 ? faceAt(first.r, t0 - first.start) : p.heading;
-    for (let k = 0; k < frames; k++) {
-      const t = t0 + k * DT;
-      let piece: { r: Route; start: number } | undefined;
-      for (const c of pieces) if (t >= c.start) piece = c;
-      if (piece) {
-        const tau = t - piece.start;
-        const q = pointAt(piece.r, distanceAt(piece.r, tau)).p;
-        let turn = faceAt(piece.r, tau) - heading;
-        while (turn > Math.PI) turn -= 2 * Math.PI;
-        while (turn < -Math.PI) turn += 2 * Math.PI;
-        heading += Math.max(-TURN * DT, Math.min(TURN * DT, turn));
-        tr.x[k] = q.x;
-        tr.y[k] = q.y;
-      } else {
-        tr.x[k] = p.home.x;
-        tr.y[k] = p.home.y;
+    const outT = durationOf(out.prof);
+    const getUp = o.getUp;
+    const posAt = (k: number): { q: Point; aisleX: number | null } => {
+      const t = timeOf(k);
+      if (k >= leaveFrame)
+        return {
+          q: pointAt(out, distanceAt(out.prof, t - leave)),
+          aisleX: null,
+        };
+      if (k > leg.arrive)
+        return {
+          q: columnPoint(p.lane, inWell[k - leg.arrive] as number),
+          aisleX: null,
+        };
+      if (k >= leg.up) {
+        const x = leg.x[k - leg.up] as number;
+        return { q: { x, y: aisle }, aisleX: x };
       }
+      if (t > getUp)
+        return {
+          q: pointAt(side, distanceAt(side.prof, t - getUp)),
+          aisleX: null,
+        };
+      return { q: p.home, aisleX: null };
+    };
+
+    // Facing: the way they move, or sideways to the aisle while squeezing past, turning at `TURN`.
+    const tr = tracks[o.i] as Track;
+    const first = Math.min(0, Math.floor((getUp - t0) / DT));
+    let heading = p.heading;
+    let face = p.heading;
+    for (let k = first; k < frames; k++) {
+      const { q, aisleX } = posAt(k);
+      const nx = posAt(k + 1).q;
+      const mx = nx.x - q.x;
+      const my = nx.y - q.y;
+      if (aisleX !== null && squeezed(aisleX) && Math.abs(mx) > EPS)
+        face = Math.PI / 2;
+      else if (Math.hypot(mx, my) > 1e-6) face = Math.atan2(my, mx);
+      let turn = face - heading;
+      while (turn > Math.PI) turn -= 2 * Math.PI;
+      while (turn < -Math.PI) turn += 2 * Math.PI;
+      heading += Math.max(-TURN * DT, Math.min(TURN * DT, turn));
+      if (k < 0) continue;
+      tr.x[k] = q.x;
+      tr.y[k] = q.y;
       tr.heading[k] = heading;
       tr.opacity[k] = Math.max(
         0,
-        Math.min(1, 1 - FADE * (t - last.start - lastTotal)),
+        Math.min(1, 1 - FADE * (timeOf(k) - leave - outT)),
       );
     }
   }
-  return { tracks, table, waits, spots };
+  return { tracks, waits, legs: plans.map((o) => o.leg) };
 }
 
 export function plan(setup: Setup, end: number): Track[] {
   return planned(setup, end).tracks;
 }
-
-export { endOf, xAt };
