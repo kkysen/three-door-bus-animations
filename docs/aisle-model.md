@@ -141,7 +141,8 @@ If that bound is behind its entry point, it waits in its pocket: seat, standing 
 
 ### 5.3 Riders getting off: backward in time
 
-Planned latest door time first, with time running backward.
+Planned latest door time first, with time running backward;
+among equal door times, a rider whose place is behind another's in the same row goes first (deepest first).
 Running a valid plan backward gives a valid plan:
 the gap compares positions at the same moment, and speed limits are the same both ways.
 
@@ -155,7 +156,8 @@ and a rider stepping out behind someone already past is at least `GAP` behind th
 Two more waits, both met by waiting longer in the well (backward), so always possible:
 
 - **Leaving a row in order:** a rider whose place is in another's way (section 5.5) leaves before them.
-  This needs the rider in the way to have the earlier door time (setup rule 2 of 5.6).
+  This needs the rider in the way to have a door time no later than theirs (setup rule 2 of 5.6):
+  then the rider in the way is planned after them, so its wait is one more wait, never a deadline.
 - **Arriving in order:** in each channel, riders reach the well in the order they leave through the door.
 
 Read forward: every door time is met exactly;
@@ -178,6 +180,7 @@ In each channel, boarders enter the aisle in the order they came through the doo
 
 Each place has a **way set**: the places between it and the aisle, by the setup's `inWay`
 (the aisle seat of a window seat; on the rear bench, the middle seat for the others).
+A place on the aisle line is in no way set: a rider standing there is in the aisle, passed under the 1D rules.
 A place is free from the latest of:
 its holder's leaving time, the leaving time of every place in its way set,
 and the time the holder of any place it is in the way of is seated.
@@ -194,7 +197,7 @@ The bus is never over capacity, so some place always comes free.
 
 1. **Boarders' places are chosen in the planner (5.5),** not in setup.
 2. **Each door's turns for getting off go nearest first across all its channels.**
-   Within a row, the rider in the way gets the earlier turn.
+   Within a row, the rider in the way gets the earlier turn (or an equal one, when two channels' turns coincide).
    If a row's riders getting off are split between two doors, the rider in the way takes the earlier of their two turns,
    swapping doors with the other (same places, same counts per door).
 3. **A rider who stays and stands in the way of a seat of a rider getting off trades places with them:**
