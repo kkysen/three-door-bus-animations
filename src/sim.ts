@@ -929,6 +929,70 @@ export function endOf(scenarios: Scenario[]): number {
 }
 
 /**
+ * Hands out each door's turns to get off nearest first across all its channels, by moving riders between its lanes
+ * (each lane keeps its count, and every turn keeps its times).
+ * Within a row, the rider in the way gets the earlier turn, including across two doors:
+ * if the rider in the way ends later, the two riders swap turns, and so doors.
+ */
+function handOutTurns(
+  lanes: Lane[],
+  aisle: number,
+  inWay: (s: Point, w: Point) => boolean,
+): void {
+  interface Turn {
+    lane: Lane;
+    start: number;
+    end: number;
+    rider: Start;
+  }
+  const turns: Turn[] = [];
+  for (const door of new Set(lanes.map((l) => l.door))) {
+    const mine = lanes.filter((l) => l.door === door);
+    const slots = mine
+      .flatMap((lane) =>
+        lane.off.map((_, k) => {
+          const start = lane.offStarts[k] ?? 0;
+          return { lane, start, end: lane.offEnds[k] ?? start };
+        }),
+      )
+      .sort((a, b) => a.start - b.start || a.end - b.end);
+    const riders = mine.flatMap((l) => l.off);
+    const dist = (p: Point): number => Math.abs(p.x - door.x);
+    riders.sort((a, b) => {
+      const d = dist(a) - dist(b);
+      if (Math.abs(d) > 1e-9) return d;
+      if (Math.abs(a.x - b.x) >= 0.05) return a.x - b.x;
+      // Nearer the aisle first, so a rider in the way of another (always nearer the aisle) goes first.
+      const near = Math.abs(a.y - aisle) - Math.abs(b.y - aisle);
+      return near !== 0 ? near : a.y - b.y;
+    });
+    slots.forEach((slot, i) => {
+      const rider = riders[i];
+      if (rider !== undefined) turns.push({ ...slot, rider });
+    });
+  }
+  // A row split between two doors: the rider in the way must not end later than the other, so swap their turns.
+  for (let swapped = true; swapped;) {
+    swapped = false;
+    for (const a of turns)
+      for (const b of turns) {
+        if (a.lane.door === b.lane.door || !inWay(a.rider, b.rider)) continue;
+        if (a.end <= b.end) continue;
+        [a.rider, b.rider] = [b.rider, a.rider];
+        swapped = true;
+      }
+  }
+  for (const lane of lanes) {
+    const mine = turns
+      .filter((t) => t.lane === lane)
+      .sort((a, b) => a.start - b.start || a.end - b.end);
+    lane.off = mine.map((t) => t.rider);
+    lane.offStarts = mine.map((t) => t.start);
+    lane.offEnds = mine.map((t) => t.end);
+  }
+}
+
+/**
  * Who is on the bus and at the stop as it starts, where each is, which door channel each uses and when,
  * and where each ends up: everything about a stop but the motion.
  */
@@ -991,24 +1055,33 @@ export function setupOf(scenario: Scenario): Setup {
     Math.abs(s.x - w.x) < 0.05 &&
     (s.y - aisle) * (w.y - aisle) >= 0 &&
     Math.abs(s.y - aisle) < Math.abs(w.y - aisle);
+  // A standing place on the aisle line is in no way set: its rider is in the aisle, which the 1D rules pass.
+  // (A seat there, the middle of the rear bench, is in everyone's way.)
+  const blocks = (s: Point, w: Point): boolean =>
+    inWay(s, w) &&
+    (Math.abs(s.y - aisle) > 0.01 ||
+      bus.seats.some((q) => q.x === s.x && q.y === s.y));
   // Riders who stay sit first, in the free seats,
   // then each moves over toward the window, trading places with a rider getting off or a free seat in its row,
   // so nobody getting off or on walks through a rider who stays.
   // Each trade takes a rider who stays farther from the aisle, so this ends.
   const seatsLeft = seats.slice(seatedOff);
   const staySeats = seatsLeft.splice(0, Math.min(stayTotal, seatsLeft.length));
-  for (let moved = true; moved;) {
-    moved = false;
-    staySeats.forEach((s, i) => {
-      const w = [...offSeats, ...seatsLeft].find((w) => inWay(s, w));
-      if (w === undefined) return;
-      staySeats[i] = w;
-      const j = offSeats.indexOf(w);
-      if (j >= 0) offSeats[j] = s;
-      else seatsLeft[seatsLeft.indexOf(w)] = s;
-      moved = true;
-    });
-  }
+  const moveSeaters = (): void => {
+    for (let moved = true; moved;) {
+      moved = false;
+      staySeats.forEach((s, i) => {
+        const w = [...offSeats, ...seatsLeft].find((w) => inWay(s, w));
+        if (w === undefined) return;
+        staySeats[i] = w;
+        const j = offSeats.indexOf(w);
+        if (j >= 0) offSeats[j] = s;
+        else seatsLeft[seatsLeft.indexOf(w)] = s;
+        moved = true;
+      });
+    }
+  };
+  moveSeaters();
   // Then they stand, in the places that fill first, farthest from the doors and off the aisle,
   // as everyone getting off and on passes the doors and walks the aisle,
   // but in a seat's way, between it and the aisle, only once nowhere else is left.
@@ -1047,9 +1120,27 @@ export function setupOf(scenario: Scenario): Setup {
       .map((p) => startOf(p, false, true));
     spotsLeft = spotsLeft.slice(standOff);
   }
+  // A rider who stays and stands in the way of the seat of a rider getting off trades places with them:
+  // the one who stays sits, and the one getting off starts standing there.
+  // The rider now sitting may in turn be in the way of another seat, so they move over again.
+  const tradedStarts: Start[] = [];
+  for (let moved = true; moved;) {
+    moved = false;
+    for (const p of stayStanding.slice()) {
+      const w = offSeats.find((w) => blocks(p, w));
+      if (w === undefined) continue;
+      stayStanding.splice(stayStanding.indexOf(p), 1);
+      offSeats.splice(offSeats.indexOf(w), 1);
+      staySeats.push(w);
+      tradedStarts.push(startOf(p, false, true));
+      moveSeaters();
+      moved = true;
+    }
+  }
   const starts = [
     ...offSeats.map((p) => startOf(p, true, false)),
     ...standStarts,
+    ...tradedStarts,
   ];
   // From the front of the bus back, each lane takes as many of the riders as it lets off, in order:
   // the way riders use the door nearest them while each door still lets off its share,
@@ -1057,6 +1148,7 @@ export function setupOf(scenario: Scenario): Setup {
   const pool = starts.sort((a, b) => a.x - b.x);
   for (const lane of [...lanes].sort((a, b) => a.laneX - b.laneX))
     lane.off = pool.splice(0, lane.load.off);
+  handOutTurns(lanes, aisle, blocks);
 
   // The sidewalk crowd for a channel, in columns `QUEUE_COL` apart, behind the curb where riders getting off walk away:
   // at least three abreast at a single-channel door, centered on it,
@@ -1187,9 +1279,6 @@ export function setupOf(scenario: Scenario): Setup {
     from: 0,
   }));
   for (const lane of lanes) {
-    lane.off.sort(
-      (a, b) => Math.abs(a.x - lane.laneX) - Math.abs(b.x - lane.laneX),
-    );
     lane.off.forEach((p, k) => {
       const t = lane.offStarts[k] ?? 0;
       add(
