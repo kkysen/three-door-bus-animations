@@ -38,6 +38,8 @@ const BESIDE = 0.4;
 const GRID = 0.01;
 /** How far past the door a rider steps before walking away along the curb, m. */
 const STEP_OUT = 0.5;
+/** How far each side's waiting column stands from the door's centre, m: where a double door's channels are. */
+const COLUMN_OFFSET = 0.3;
 /** How far, m, each rider waiting in a door's well stands behind the one in front. */
 const WAIT_SPACING = 0.3;
 /** How far inside the door, m, the front of a door's waiting column stands. */
@@ -194,6 +196,17 @@ interface Plan {
   /** When they leave the front of the waiting column for the door, s, and its frame (the first on `out`). */
   leave: number;
   leaveFrame: number;
+  /** Whether they wait in the empty half of a two-wide front (5.7), and from which frame it is empty for good. */
+  inB: boolean;
+  empty: number;
+}
+
+interface Exit {
+  out: Route;
+  leave: number;
+  leaveFrame: number;
+  inB: boolean;
+  empty: number;
 }
 
 /** The tracks of `setup`'s riders from `-LEAD` to `end`, how long each waits in a door's well, s (0 if not getting off), and the aisle legs of riders getting off. */
@@ -255,24 +268,41 @@ export function planned(
     return f;
   };
 
-  /** Where each lane's waiting column runs, from its front by the door: down the door's line to the aisle, then along the aisle line within the door's full-width stretch. */
-  const columns = setup.lanes.map((lane) => {
-    const front: Point = { x: lane.laneX, y: W - DOOR_CLEAR };
-    const toward = Math.sign(lane.laneX - lane.door.x) || 1;
-    const st = stretchAt(lane.laneX);
-    const stop = st === undefined ? lane.laneX : toward > 0 ? st.x1 : st.x0;
-    return {
-      front,
-      toward,
-      /** Distance along the column from its front to the lane point on the aisle line, and to the column's far end. */
-      lanePoint: front.y - aisle,
-      far: front.y - aisle + Math.max(0, toward * (stop - lane.laneX)),
-    };
-  });
-  const columnPoint = (lane: number, f: number): Point => {
-    const c = columns[lane];
-    if (c === undefined) throw new Error(`no lane ${lane}`);
-    if (f <= c.lanePoint) return { x: c.front.x, y: c.front.y - f };
+  /**
+   * Where each door's waiting columns run, one per side of the door (5.7): column `2 * door + line`, line 0 the front half of the well.
+   * Each runs from its front by the door, down the door's line to the aisle, then along the aisle line on its own side,
+   * within the door's full-width stretch.
+   */
+  const doors = [...new Set(setup.lanes.map((l) => l.door))];
+  const columns = doors.flatMap((door) =>
+    [-1, 1].map((toward) => {
+      const front: Point = {
+        x: door.x + toward * COLUMN_OFFSET,
+        y: W - DOOR_CLEAR,
+      };
+      const st = stretchAt(front.x);
+      const stop = st === undefined ? front.x : toward > 0 ? st.x1 : st.x0;
+      return {
+        front,
+        toward,
+        /** Distance along the column from its front to the lane point on the aisle line, and to the column's far end. */
+        lanePoint: front.y - aisle,
+        far: front.y - aisle + Math.max(0, toward * (stop - front.x)),
+      };
+    }),
+  );
+  /** The column of a rider getting off: their door's, on the front side if their row is at or in front of the door's centre. */
+  const columnOf = (p: RiderSetup): number => {
+    const door = setup.lanes[p.lane]?.door;
+    if (door === undefined) throw new Error(`no lane ${p.lane}`);
+    return 2 * doors.indexOf(door) + (p.home.x <= door.x + EPS ? 0 : 1);
+  };
+  /** The point `f` along a column, shifted `aside` toward the other side of the door in the well. */
+  const columnPoint = (column: number, f: number, aside = 0): Point => {
+    const c = columns[column];
+    if (c === undefined) throw new Error(`no column ${column}`);
+    if (f <= c.lanePoint)
+      return { x: c.front.x - c.toward * aside, y: c.front.y - f };
     return { x: c.front.x + c.toward * (f - c.lanePoint), y: aisle };
   };
   /** Frames a rider in the well takes to close up one place in the column. */
@@ -297,13 +327,72 @@ export function planned(
         throw new Error(
           `rider ${a.i} is in the way of rider ${b.i} but goes through the door at ${a.door.toFixed(2)} s, after ${b.door.toFixed(2)} s`,
         );
-  // Latest door time first; among equal door times, deepest in the row first.
-  const order = [...offs].sort(
-    (a, b) =>
-      b.door - a.door ||
-      Math.abs(b.p.home.y - aisle) - Math.abs(a.p.home.y - aisle) ||
-      a.i - b.i,
-  );
+  // The order of 5.3. Required: in each line the later door time first, then the deeper in the row, then the farther from the lane;
+  // and a rider in the way of another's place after them. Both go down (door time, depth, distance), so some rider is always ready.
+  // Preferred: the larger projected time within a walking direction, front-walkers first when both are ready.
+  const depth = (p: RiderSetup): number => Math.abs(p.home.y - aisle);
+  const fromLane = (o: { p: RiderSetup }): number =>
+    Math.abs(o.p.home.x - (setup.lanes[o.p.lane]?.laneX ?? o.p.home.x));
+  const before = (
+    a: { p: RiderSetup; door: number; i: number },
+    b: { p: RiderSetup; door: number; i: number },
+  ): boolean =>
+    a.door - b.door > EPS ||
+    (Math.abs(a.door - b.door) <= EPS &&
+      (depth(a.p) - depth(b.p) > EPS ||
+        (Math.abs(depth(a.p) - depth(b.p)) <= EPS &&
+          (fromLane(a) - fromLane(b) > EPS ||
+            (Math.abs(fromLane(a) - fromLane(b)) <= EPS && a.i < b.i)))));
+  const aisleEnds = [
+    Math.min(...stretches.map((st) => st.x0)),
+    Math.max(...stretches.map((st) => st.x1)),
+  ];
+  /** Whether a rider walks toward the front (-1) or the rear (1): by their leg, or by their line if their row is at their lane. */
+  const walks = (p: RiderSetup): 1 | -1 => {
+    const dx = (setup.lanes[p.lane]?.laneX ?? p.home.x) - p.home.x;
+    if (Math.abs(dx) > EPS) return dx > 0 ? 1 : -1;
+    return columnOf(p) % 2 === 0 ? 1 : -1;
+  };
+  /** When they would reach the end of the aisle they walk toward, walking on freely from their lane. */
+  const projected = (o: { p: RiderSetup; door: number }): number => {
+    const laneX = setup.lanes[o.p.lane]?.laneX ?? o.p.home.x;
+    const dir = walks(o.p);
+    const len = Math.max(
+      0,
+      dir * ((aisleEnds[dir > 0 ? 1 : 0] as number) - laneX),
+    );
+    const prof = profileOf(len, (u) => WALK * factorAt(laneX + dir * u));
+    return o.door + durationOf(prof);
+  };
+  const proj = new Map(offs.map((o) => [o, projected(o)]));
+  const todo = new Set(offs);
+  const order: typeof offs = [];
+  while (todo.size > 0) {
+    const ready = [...todo].filter(
+      (o) =>
+        ![...todo].some(
+          (q) =>
+            q !== o &&
+            before(q, o) &&
+            (columnOf(q.p) === columnOf(o.p) || inWay(o.p.home, q.p.home)),
+        ),
+    );
+    const front = ready.filter((o) => walks(o.p) < 0);
+    const pool = front.length > 0 ? front : ready;
+    let pick = pool[0];
+    for (const o of pool)
+      if (
+        pick === undefined ||
+        (proj.get(o) as number) - (proj.get(pick) as number) > EPS ||
+        (Math.abs((proj.get(o) as number) - (proj.get(pick) as number)) <=
+          EPS &&
+          before(o, pick))
+      )
+        pick = o;
+    if (pick === undefined) throw new Error("no rider ready to plan");
+    todo.delete(pick);
+    order.push(pick);
+  }
 
   const plans: Plan[] = [];
   /** Where planned rider `o` blocks, backward, at frame `k`: their lane point while in the well, their position while walking, and no limit (`null`) once at their row. */
@@ -313,9 +402,75 @@ export function planned(
     return o.leg.x[k - o.leg.up] as number;
   };
 
-  for (const { p, i, door } of order) {
+  /** A rider's way from `start` through the door and along the curb, timed to be at the door at the door time. */
+  const exitFrom = (p: RiderSetup, door: number, start: Point) => {
+    const laneX = setup.lanes[p.lane]?.laneX ?? p.home.x;
+    const awayLen = 1.4 + p.away;
+    const room = p.side > 0 ? L + BEHIND - RIDER_REACH - laneX : awayLen;
+    const reach = Math.min(1, room / awayLen);
+    const out = routeOf([
+      start,
+      { x: laneX, y: W },
+      { x: laneX, y: W + STEP_OUT },
+      { x: laneX + p.side * awayLen * reach, y: W + STEP_OUT },
+    ]);
+    const leave =
+      door - timeTo(out.prof, Math.hypot(start.x - laneX, W - start.y));
+    return { out, leave, leaveFrame: Math.ceil((leave - t0) / DT - EPS) };
+  };
+  /** Whether a rider's lane is the other side's channel of their column's door (helping, 5.6). */
+  const helped = (p: RiderSetup): boolean => {
     const lane = setup.lanes[p.lane];
-    const col = columns[p.lane];
+    const col = columns[columnOf(p)];
+    return (
+      lane !== undefined &&
+      col !== undefined &&
+      (lane.laneX - lane.door.x) * col.toward < -EPS
+    );
+  };
+  /** Frames to sidestep from one place of a two-wide front to the other. */
+  const shiftFrames = Math.ceil((2 * COLUMN_OFFSET) / (WALK * DT) - EPS);
+  // Their own channel's way, from their column's front, for every rider; a helped rider's is replaced below.
+  const exits = new Map<RiderSetup, Exit>();
+  for (const { p, door } of offs) {
+    const col = columns[columnOf(p)] as (typeof columns)[number];
+    exits.set(p, {
+      ...exitFrom(p, door, col.front),
+      inB: false,
+      empty: -Infinity,
+    });
+  }
+  // From the moment the other side's line is empty for good (its last rider has left), a column's front is two wide (5.7):
+  // a helped rider whose way from the empty place (the other side's front) starts a sidestep after that stands there.
+  const lastLeave = new Map<number, number>();
+  for (const { p } of offs) {
+    const c = columnOf(p);
+    lastLeave.set(
+      c,
+      Math.max(
+        lastLeave.get(c) ?? -Infinity,
+        (exits.get(p) as Exit).leaveFrame,
+      ),
+    );
+  }
+  for (const { p, door } of offs) {
+    if (!helped(p)) continue;
+    const c = columnOf(p);
+    const empty = lastLeave.get(c ^ 1) ?? -Infinity;
+    const col = columns[c as number] as (typeof columns)[number];
+    const spot = {
+      x: col.front.x - col.toward * 2 * COLUMN_OFFSET,
+      y: col.front.y,
+    };
+    const e = exitFrom(p, door, spot);
+    if (e.leaveFrame >= empty + shiftFrames)
+      exits.set(p, { ...e, inB: true, empty });
+  }
+
+  for (const { p, i } of order) {
+    const lane = setup.lanes[p.lane];
+    const colId = columnOf(p);
+    const col = columns[colId];
     if (lane === undefined || col === undefined)
       throw new Error(`no lane ${p.lane}`);
     const laneX = lane.laneX;
@@ -327,18 +482,8 @@ export function planned(
     const lo = Math.min(row, laneX);
     const hi = Math.max(row, laneX);
 
-    // From the front of the column through the door and along the curb, timed to be at the door at the door time.
-    const awayLen = 1.4 + p.away;
-    const room = p.side > 0 ? L + BEHIND - RIDER_REACH - laneX : awayLen;
-    const reach = Math.min(1, room / awayLen);
-    const out = routeOf([
-      col.front,
-      { x: laneX, y: W },
-      { x: laneX, y: W + STEP_OUT },
-      { x: laneX + p.side * awayLen * reach, y: W + STEP_OUT },
-    ]);
-    const leave = door - timeTo(out.prof, DOOR_CLEAR);
-    const leaveFrame = Math.ceil((leave - t0) / DT - EPS);
+    // From their place at the front of the column through the door and along the curb, timed to be at the door at the door time.
+    const { out, leave, leaveFrame, inB } = exits.get(p) as Exit;
 
     // The latest frame they can reach their lane point: in time to walk up the column to its front before they leave,
     // no later than any later rider of their channel (arriving in order),
@@ -351,9 +496,15 @@ export function planned(
       Math.min(S, distanceAt(aisleProf, timeTo(aisleProf, u) + DT));
     let free = 0;
     for (let u = 0; u < S - EPS; u = G(u)) free++;
-    let cap = leaveFrame - 1 - Math.ceil(col.lanePoint / (WALK * DT) - EPS);
+    let cap =
+      leaveFrame -
+      1 -
+      Math.ceil(
+        Math.hypot(col.lanePoint, inB ? 2 * COLUMN_OFFSET : 0) / (WALK * DT) -
+          EPS,
+      );
     for (const o of plans) {
-      if (o.p.lane === p.lane) cap = Math.min(cap, o.leg.arrive);
+      if (columnOf(o.p) === colId) cap = Math.min(cap, o.leg.arrive);
       if (inWay(p.home, o.p.home))
         cap = Math.min(cap, Math.floor((o.getUp - t0) / DT + EPS) + free);
     }
@@ -426,28 +577,46 @@ export function planned(
       out,
       leave,
       leaveFrame,
+      inB,
+      empty: (exits.get(p) as Exit).empty,
     });
   }
 
-  // Each channel's column: a waiter's place is the number of riders in the channel who arrived before them
-  // and have not yet left, which, as they arrive in door order, are those with earlier door times still there.
-  const byLane = new Map<number, Plan[]>();
+  // Each column's queues: a waiter's place is the number of riders in their queue who arrived before them
+  // and have not yet left, which, as they arrive in door order, are those with earlier leaving times still there.
+  // One queue per column (the front on its own side's channel), plus the empty half of the front once the other side is empty (5.7).
+  const queueOf = (o: Plan): number => 2 * columnOf(o.p) + (o.inB ? 1 : 0);
+  const byQueue = new Map<number, Plan[]>();
   for (const o of plans) {
-    const list = byLane.get(o.p.lane) ?? [];
+    const list = byQueue.get(queueOf(o)) ?? [];
     list.push(o);
-    byLane.set(o.p.lane, list);
+    byQueue.set(queueOf(o), list);
   }
-  for (const list of byLane.values()) {
+  for (const list of byQueue.values()) {
     list.sort((a, b) => a.leaveFrame - b.leaveFrame);
     for (let n = 1; n < list.length; n++) {
       const a = list[n - 1] as Plan;
       const b = list[n] as Plan;
       if (b.leaveFrame - a.leaveFrame <= closeUp)
         throw new Error(
-          `riders ${a.i} and ${b.i} leave lane ${a.p.lane} ${((b.leaveFrame - a.leaveFrame) * DT).toFixed(2)} s apart, too soon to close up`,
+          `riders ${a.i} and ${b.i} leave column ${columnOf(a.p)} ${((b.leaveFrame - a.leaveFrame) * DT).toFixed(2)} s apart, too soon to close up`,
         );
     }
   }
+  /** The riders of column `colId` who leave before frame `leaveFrame`, in the queue of a waiter at frame `k` (in the empty half if `inB` and `k >= empty`). */
+  const waitingAhead = (o: Plan, k: number): number => {
+    const inHalf = o.inB && k >= o.empty;
+    let n = 0;
+    for (const a of plans)
+      if (
+        columnOf(a.p) === columnOf(o.p) &&
+        a.leaveFrame < o.leaveFrame &&
+        a.leaveFrame > k &&
+        (inHalf ? a.inB : !a.inB || k < a.empty)
+      )
+        n++;
+    return n;
+  };
 
   const tracks: Track[] = setup.riders.map((p) => ({
     kind: p.kind,
@@ -461,30 +630,45 @@ export function planned(
 
   for (const o of plans) {
     const { p, leg, side, out, leave, leaveFrame } = o;
-    const col = columns[p.lane];
-    if (col === undefined) throw new Error(`no lane ${p.lane}`);
-    const ahead = (byLane.get(p.lane) ?? []).filter(
-      (a) => a.leaveFrame < leaveFrame,
-    );
-    // Distance along the column from its front, on each frame from arriving to leaving.
+    const colId = columnOf(p);
+    const col = columns[colId];
+    if (col === undefined) throw new Error(`no column ${colId}`);
+    // Distance along the column from its front, and sideways toward the empty half, on each frame from arriving to leaving.
     const inWell = new Float64Array(leaveFrame - leg.arrive);
+    const aside = new Float64Array(leaveFrame - leg.arrive);
+    const half = 2 * COLUMN_OFFSET;
     let f = col.lanePoint;
+    let d = 0;
     if (inWell.length > 0) inWell[0] = f;
     for (let k = leg.arrive + 1; k < leaveFrame; k++) {
-      let slot = 0;
-      for (const a of ahead) if (a.leaveFrame > k) slot++;
+      const inHalf = o.inB && k >= o.empty;
+      const slot = waitingAhead(o, k);
       const target = slot * WAIT_SPACING;
       if (target > col.far + EPS)
         throw new Error(
-          `lane ${p.lane}'s column has no place ${slot} for rider ${o.i}`,
+          `column ${colId} has no place ${slot} for rider ${o.i}`,
         );
+      const goalD = inHalf ? half : 0;
+      const dist = Math.hypot(target - f, goalD - d);
       const step = WALK * DT;
-      f = f > target ? Math.max(target, f - step) : Math.min(target, f + step);
+      if (dist <= step) {
+        f = target;
+        d = goalD;
+      } else {
+        f += ((target - f) * step) / dist;
+        d += ((goalD - d) * step) / dist;
+      }
       inWell[k - leg.arrive] = f;
+      aside[k - leg.arrive] = d;
     }
-    if (inWell.length > 0 && (inWell[inWell.length - 1] as number) > EPS)
+    if (
+      inWell.length > 0 &&
+      ((inWell[inWell.length - 1] as number) > EPS ||
+        Math.abs((aside[aside.length - 1] as number) - (o.inB ? half : 0)) >
+          EPS)
+    )
       throw new Error(
-        `rider ${o.i} is not at the front of lane ${p.lane}'s column by ${leave.toFixed(2)} s`,
+        `rider ${o.i} is not at the front of column ${colId} by ${leave.toFixed(2)} s`,
       );
     waits[o.i] = Math.max(0, leave - timeOf(leg.arrive) - col.lanePoint / WALK);
 
@@ -499,7 +683,11 @@ export function planned(
         };
       if (k > leg.arrive)
         return {
-          q: columnPoint(p.lane, inWell[k - leg.arrive] as number),
+          q: columnPoint(
+            colId,
+            inWell[k - leg.arrive] as number,
+            aside[k - leg.arrive] as number,
+          ),
           aisleX: null,
         };
       if (k >= leg.up) {
