@@ -929,7 +929,8 @@ export function endOf(scenarios: Scenario[]): number {
 }
 
 /**
- * Hands out each door's turns to get off nearest first across all its channels, by moving riders between its lanes
+ * Hands out each door's turns to get off, each channel taking riders from its own side of the door nearest first (5.6),
+ * by moving riders between its lanes
  * (each lane keeps its count, and every turn keeps its times).
  * Within a row, the rider in the way gets the earlier turn, including across two doors:
  * if the rider in the way ends later, the two riders swap turns, and so doors.
@@ -955,21 +956,43 @@ function handOutTurns(
           return { lane, start, end: lane.offEnds[k] ?? start };
         }),
       )
-      .sort((a, b) => a.start - b.start || a.end - b.end);
-    const riders = mine.flatMap((l) => l.off);
+      .sort((a, b) => a.end - b.end || a.start - b.start);
     const dist = (p: Point): number => Math.abs(p.x - door.x);
-    riders.sort((a, b) => {
+    const nearestFirst = (a: Start, b: Start): number => {
       const d = dist(a) - dist(b);
       if (Math.abs(d) > 1e-9) return d;
       if (Math.abs(a.x - b.x) >= 0.05) return a.x - b.x;
       // Nearer the aisle first, so a rider in the way of another (always nearer the aisle) goes first.
       const near = Math.abs(a.y - aisle) - Math.abs(b.y - aisle);
       return near !== 0 ? near : a.y - b.y;
-    });
-    slots.forEach((slot, i) => {
-      const rider = riders[i];
+    };
+    // Each side's line (5.3): a row at the door's lane is in the front line.
+    const lines: Start[][] = [[], []];
+    for (const r of mine.flatMap((l) => l.off))
+      (r.x <= door.x + 1e-9 ? lines[0] : lines[1])?.push(r);
+    for (const line of lines) line.sort(nearestFirst);
+    // The channel on each side; a door with one channel letting off takes both sides.
+    const offLanes = mine.filter((l) => l.off.length > 0);
+    const sideOf = (l: Lane): 0 | 1 | null =>
+      offLanes.length < 2 ? null : l.laneX < door.x ? 0 : 1;
+    // Turns in order of their end, each to its own side's nearest, or the other side's once its own is empty.
+    for (const slot of slots) {
+      const [f, r] = lines as [Start[], Start[]];
+      const own = sideOf(slot.lane);
+      let from: Start[];
+      if (own === null)
+        from =
+          f[0] === undefined ||
+          (r[0] !== undefined && nearestFirst(f[0], r[0]) > 0)
+            ? r
+            : f;
+      else {
+        const mineLine = own === 0 ? f : r;
+        from = mineLine.length > 0 ? mineLine : own === 0 ? r : f;
+      }
+      const rider = from.shift();
       if (rider !== undefined) turns.push({ ...slot, rider });
-    });
+    }
   }
   // A row split between two doors: the rider in the way must not end later than the other, so swap their turns.
   for (let swapped = true; swapped;) {

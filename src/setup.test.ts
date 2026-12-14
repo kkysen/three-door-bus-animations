@@ -76,12 +76,13 @@ describe("setup", () => {
         const off = setup.riders.filter((r) => r.kind === "off");
         const stay = setup.riders.filter((r) => r.kind === "stay");
 
-        // (a) Within each door, a rider getting off nearer the door never starts later than one farther.
+        // (a) Within each side of a door's line (5.3), a rider getting off nearer the door never starts later than one farther.
         for (const a of off)
           for (const b of off) {
             const door = setup.lanes[a.lane]?.door;
             if (door === undefined || door !== setup.lanes[b.lane]?.door)
               continue;
+            if (a.home.x <= door.x !== b.home.x <= door.x) continue;
             if (Math.abs(a.home.x - door.x) < Math.abs(b.home.x - door.x))
               if (a.start > b.start) failures.push(`${label} a`);
           }
