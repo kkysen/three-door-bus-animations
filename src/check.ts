@@ -48,10 +48,7 @@ export interface Sweep {
 }
 
 /** Each inward door's two leaves' sweeps, the leaves meeting in the middle when shut. */
-export function sweepsOf(
-  doors: Door[],
-  wall: number,
-): Sweep[] {
+export function sweepsOf(doors: Door[], wall: number): Sweep[] {
   return doors
     .filter((d) => d.type === "inward")
     .flatMap((d) => [
@@ -187,7 +184,10 @@ export function checkRun(
   // 3. Nobody is inside an inward door's leaf sweep when the doors close.
   const close =
     options.closeFrame ??
-    Math.min(Math.max(0, Math.round((run.dwell - run.t0) / DT)), Math.max(0, last));
+    Math.min(
+      Math.max(0, Math.round((run.dwell - run.t0) / DT)),
+      Math.max(0, last),
+    );
   for (const s of options.sweeps ?? []) {
     for (let i = 0; i < tracks.length; i++) {
       if (close > last || !shown(i, close)) continue;

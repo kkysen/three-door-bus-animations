@@ -487,7 +487,9 @@ describe("dwell", () => {
         const r = run(key, version);
         expect(r.end).toBeCloseTo(end, 9);
         for (const tr of r.tracks)
-          expect(tr.x.length).toBe(Math.ceil(end / DT) + Math.round(LEAD / DT) + 1);
+          expect(tr.x.length).toBe(
+            Math.ceil(end / DT) + Math.round(LEAD / DT) + 1,
+          );
       }
     },
   );
