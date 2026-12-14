@@ -141,24 +141,63 @@ If that bound is behind its entry point, it waits in its pocket: seat, standing 
 
 ### 5.3 Riders getting off: backward in time
 
-Planned latest door time first, with time running backward;
-among equal door times, a rider whose place is behind another's in the same row goes first (deepest first).
+Planned with time running backward.
 Running a valid plan backward gives a valid plan:
 the gap compares positions at the same moment, and speed limits are the same both ways.
 
-Backward, each rider starts in their channel's well at their door time,
+Backward, each rider starts in their door's well, in their line (5.7), at their door time,
 waits there while blocked, walks the aisle to their row, and steps into their place.
 Their blocking, within this batch:
 their lane point before they enter (backward), their position while walking, no limit once at their row.
 Read forward: riders not yet up are passed (standers never block, section 2),
 and a rider stepping out behind someone already past is at least `GAP` behind them.
 
-Two more waits, both met by waiting longer in the well (backward), so always possible:
+**Lines.** Each door has one waiting line per side:
+riders whose row is in front of the door's lane wait on the front half of the well, riders from behind on the rear half,
+and a rider whose row is at the lane in the front line, counted as walking toward the rear like the rest of it.
+Everyone in a line walks the same way, toward the lane, so their legs overlap and they reach the line in their aisle order.
+
+**The order.** Under the clamp (5.2), of two same-direction riders with overlapping legs,
+the one planned later is ahead in the aisle on every frame, read forward.
+Two rules are required; a third picks among the riders they leave free.
+
+1. **Required, in each line:** the later door time first;
+   at equal times (two channels' turns coinciding), the rider deeper in their row first, that is, farther from the aisle line;
+   then by position.
+   So the rider with the earlier door time is ahead in the aisle, reaches the line first, and leaves first:
+   each line is first in, first out, with no wait of its own.
+2. **Required, in each row:** a rider whose place is in another's way (5.5) after them.
+3. **Preferred, within each walking direction:** the larger projected time first.
+   A rider's **projected time** is their door time
+   plus the free walking time (at fact 2's speeds) from their door's lane on to the end of the aisle they walk toward:
+   the time they would reach that end, walking on freely.
+   Comparing it orders riders by when they would pass any fixed point of the aisle.
+   So the rider planned later, who must stay ahead, is the one who would get there first anyway.
+   Within one line it is rule 1's order.
+
+Each step plans, among riders whose required predecessors are all planned,
+the one with the largest projected time among those walking toward the front, or if none is ready, among those walking toward the rear.
+Riders walking opposite ways never constrain each other's motion (fact 1), so which direction goes first is free.
+
+**The required rules never loop.**
+Along every required edge, the door time never rises:
+rule 1 by definition, and rule 2 because setup gives the rider in the way a door time no later than the other's (setup rule 2 of 5.6).
+At equal door times, every edge goes from the deeper rider to the shallower one, or by position:
+rule 1 by its tie-breaks, and rule 2 because the rider in the way is always nearer the aisle line.
+So every edge goes strictly down the ordering by door time, then depth, then position, and some rider is always ready.
+
+**Why it can't fail.**
+The clamp is feasible in any order: a blocked rider waits in their well.
+The order's two waits are also met by waiting longer in the well (backward), so always possible:
 
 - **Leaving a row in order:** a rider whose place is in another's way (section 5.5) leaves before them.
-  This needs the rider in the way to have a door time no later than theirs (setup rule 2 of 5.6):
-  then the rider in the way is planned after them, so its wait is one more wait, never a deadline.
-- **Arriving in order:** in each channel, riders reach the well in the order they leave through the door.
+  The rider in the way is planned after them (rule 2), so its wait is one more wait, never a deadline.
+- **Leaving a line in order:** holds by itself, from rule 1 and the clamp.
+
+The preferred rule only decides how early riders get up and how long they wait in the well,
+never whether the plan works.
+Where two doors' walks touch, it lets whoever would naturally reach the meeting point first go first,
+rather than the later door time (the old order) or the rearmost row.
 
 Read forward: every door time is met exactly;
 a rider held up arrives early and waits in the well;
@@ -196,8 +235,17 @@ The bus is never over capacity, so some place always comes free.
 ### 5.6 Setup changes
 
 1. **Boarders' places are chosen in the planner (5.5),** not in setup.
-2. **Each door's turns for getting off go nearest first across all its channels.**
-   Within a row, the rider in the way gets the earlier turn (or an equal one, when two channels' turns coincide).
+2. **Each channel takes riders getting off from its own side of the door, nearest first, by door time** (the end of each turn).
+   A door's turns, their times, and their channels stay as section 3 hands them out;
+   only who takes each turn changes.
+   Each side's line (5.3) goes to the channel on that side,
+   and once a side has nobody left to get off, its channel helps the other side, as section 3's pooling already does.
+   Since each channel still takes the next rider as soon as it is free, the door times and the dwell don't change.
+   So a rider only crosses to the other side's channel when nobody is left in that side's line, and crosses nobody (5.7).
+   Within a row, the rider in the way gets the earlier turn (or an equal one, when two channels' turns coincide);
+   a row's riders are all on one side, so this is the side's own nearest-first order.
+   Ordering by the end rather than the start keeps this true when two channels serve at different speeds
+   (the two-way penalty on one of them), so 5.3 rests on it by construction.
    If a row's riders getting off are split between two doors, the rider in the way takes the earlier of their two turns,
    swapping doors with the other (same places, same counts per door).
 3. **A rider who stays and stands in the way of a seat of a rider getting off trades places with them:**
@@ -205,14 +253,21 @@ The bus is never over capacity, so some place always comes free.
 
 ### 5.7 Waiting in the well
 
-Each channel's waiters form a first-in, first-out column along the door's line.
-A waiter's place in the column is exact from the times:
-the number of riders in the same channel who arrived before them and are still waiting.
+Waiters form first-in, first-out columns along the door's line:
+for riders getting off, one per side of the door (5.3); for riders getting on, one per channel.
+A waiter's place in their column is exact from the times:
+the number of riders in the same column who arrived before them and are still waiting.
 
-- Riders getting off: the front of the column is at the door.
+- Riders getting off: each column runs from the door along its own half of the well, its front at the door.
+  The rider at the front of each column goes through the door at their door time, by the channel of their turn.
+  That is their own side's channel, unless their side's channel is helping after the other side ran out (5.6),
+  and then the half of the well they cross is empty.
+  The one exception is the front door's 25% (section 3), which has a single channel for getting off:
+  a rider from in front of its lane crosses the boarders' channel to reach it, as the TCQSM's two-way flow does there.
 - Riders getting on: the front is at the aisle end,
   and every place is clear of an inward door's sweep, reached straight from the door.
-- The column is not capped: past the well, it continues on the aisle line within the door's full-width stretch,
+- No column is capped: past the well, it continues on the aisle line within the door's full-width stretch
+  (a column of riders getting off on its own side of the lane),
   where standing blocks and slows nobody.
 
 ## 6. Making room: step aside, push in, step off
