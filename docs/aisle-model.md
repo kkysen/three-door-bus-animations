@@ -205,7 +205,8 @@ one whose start falls before the first frame is already walking at frame 0.
 
 ### 5.4 Riders getting on: forward in time
 
-Planned by door time, after every rider getting off, with time running forward.
+Planned after every rider getting off, with time running forward, in two passes:
+places first (5.5), then motion.
 Each comes through the door at their door time, waits in the well while blocked or until their place is free,
 then walks the aisle to their row and into their place.
 
@@ -213,7 +214,34 @@ How riders getting off block them (their own, forward version):
 their row before they get up, their position while walking, no limit once in the well.
 A boarder's blocking: their lane point before they enter the aisle, their position while walking,
 no limit once seated or in their standing place.
-In each channel, boarders enter the aisle in the order they came through the door.
+
+**The order.** Under the clamp, read forward, of two same-direction riders with overlapping legs,
+the one planned earlier is ahead in the aisle on every frame.
+Two rules are required; a third picks among the boarders they leave free.
+
+1. **Required, in each channel:** by door time, so boarders enter the aisle in the order they came through the door.
+2. **Required, in each row:** a boarder whose place is in another boarder's way (5.5) after them.
+3. **Preferred, within each walking direction:** the smaller projected time first.
+   A boarder's **projected time** is their door time
+   minus the free walking time (at fact 2's speeds) from the end of the aisle they walk away from to their door's lane:
+   the time they would have passed that end, had they walked the whole way freely.
+   As in 5.3, comparing it orders boarders by when they would pass any fixed point of the aisle,
+   so the boarder planned earlier, who stays ahead, is the one who would get there first anyway.
+
+Each step plans, among boarders whose required predecessors are all planned,
+the one with the smallest projected time among those walking toward the rear, or if none is ready, among those walking toward the front.
+A boarder's direction is known from the places pass, which runs before any motion is planned.
+
+**The required rules never loop.**
+Both go strictly forward in the places pass's order:
+rule 1 because that pass goes by door time, and rule 2 because a boarder only takes a place in another's way
+once that place is taken (5.5), so by a boarder earlier in the pass.
+
+**Why it can't fail.**
+The clamp is feasible in any order: a blocked boarder waits in the well.
+Their place's free time is exact when they are planned:
+every rider getting off is planned, and so is every boarder whose place theirs is in the way of (rule 2).
+The preferred rule only decides how long boarders wait in the well, never whether the plan works.
 
 ### 5.5 Places
 
@@ -225,12 +253,26 @@ its holder's leaving time, the leaving time of every place in its way set,
 and the time the holder of any place it is in the way of is seated.
 A place whose way set holds a rider who stays, or a boarder, is never free.
 
-Each boarder takes, among free places, the one setup's preference order picks
+**The places pass** goes through boarders by door time (ties by channel, then turn).
+A place is **open** to a boarder when nobody holds it for good,
+its way set holds nobody for good (else it is never free),
+and every place it is in the way of is already held for good:
+by a rider who stays, or by a boarder earlier in the pass.
+So a row fills from its deepest place outward, and no place is ever left behind a boarder in its way.
+Each boarder takes, among open places, the one setup's preference order picks
 (seats first, nearest their channel, as now),
-counting a place as free if it is free by the earliest time the boarder could reach it.
+counting a place as free if it is free by the earliest time the boarder could reach it,
+that time estimated from the free walk alone, and a place in a boarder's way counted free once that boarder could be seated.
+The estimate only picks the place; the motion pass waits for the exact free time.
 Waiting only delays them, so they never wait in the aisle for a place.
-If nothing is free by then, they take the place free soonest and wait in the well for it.
-The bus is never over capacity, so some place always comes free.
+If nothing is free by then, they take the open place free soonest and wait in the well for it.
+
+**Some place is always open.**
+The bus is never over capacity, so some place is not held for good.
+Of those, the deepest in its row has every place it is in the way of deeper, so held for good,
+and it is open unless a rider who stays is in its way set.
+So some place is open unless every place not held for good is behind a rider who stays (an empty window seat beside one);
+then section 6's step-aside is needed, and the planner throws rather than guess.
 
 ### 5.6 Setup changes
 
