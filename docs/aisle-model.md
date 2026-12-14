@@ -262,6 +262,11 @@ the number of riders in the same column who arrived before them and are still wa
   The rider at the front of each column goes through the door at their door time, by the channel of their turn.
   That is their own side's channel, unless their side's channel is helping after the other side ran out (5.6),
   and then the half of the well they cross is empty.
+  From the moment the other side's line is empty for good, a column's front is two wide, one place at each channel:
+  its first two waiters stand at the door, the one with the helping channel's turn in the empty half,
+  and the rest follow one place back each.
+  So two channels' turns that coincide (both taking this column's riders) let two riders leave at once.
+  The two may sidestep past each other in the well to reach their places; this is the only crossing left, within one line.
   The one exception is the front door's 25% (section 3), which has a single channel for getting off:
   a rider from in front of its lane crosses the boarders' channel to reach it, as the TCQSM's two-way flow does there.
 - Riders getting on: the front is at the aisle end,
