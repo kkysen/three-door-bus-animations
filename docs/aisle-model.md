@@ -1,7 +1,9 @@
 # Rider motion: a planned, deadlock-free model
 
-Replaces the per-frame reactive motion in `simulate` (`src/sim.ts`).
-The rules here were agreed in discussion; this is the design to build from.
+How `simulate` (`src/sim.ts`) moves riders, planned in `src/plan.ts`.
+The rules here were agreed in discussion.
+Built: the door service, the door types, and the plan of section 5.
+Not built: section 6 and the squeezing in section 8; section 11 lists what is left.
 
 ## 1. What must always hold
 
@@ -30,9 +32,7 @@ and each door's well (the floor between the door and the aisle).
 
 **Bodies** are ovals, the same size for everyone:
 shoulders about 0.48 m across and 0.28 m deep,
-the FAA's men's and women's medians (Human Factors Design Standard, App. B, items 24 and 7),
-weighted by the share of riders who are women (source still to find; APTA's rider surveys).
-The size is stored per rider, so it can vary later.
+from the FAA's men's and women's medians (Human Factors Design Standard, App. B, items 24 and 7).
 
 **Passing**, from `w` where two riders meet:
 
@@ -49,9 +49,10 @@ These thresholds are ours, from body sizes; nobody publishes them.
 - inward (glide, slide-glide, or folding): leaves sweep into the well, so it must be clear at the close;
 - outward swing or plug: riders may stand up to the door.
 
-Known so far: Xcelsior front door slide-glide (Altoona), rear door a swing door, outward by indirect sources only;
-Trollino 12 all doors inward (the user);
-Urbino 12, 2023 electric, still unknown.
+Xcelsior: front door slide-glide, so inward (Altoona); rear door a swing door, outward by indirect sources only.
+Urbino 12: front inward, middle and rear plug, borrowed from Solaris's Urbino 18 electric sheet.
+Trollino 12: all doors inward (the user).
+Orders vary, so the page lets each bus's door types be chosen.
 The animation draws each door's leaves moving their real way.
 
 ## 3. Who goes through which door, and when
@@ -301,7 +302,7 @@ Pushing always ends at a free place, because the bus is never over capacity.
 The plan becomes the same per-frame tracks the scene, page, and SVG export already read,
 so they don't change.
 While squeezing, both riders turn their shoulders toward each other and shift sideways by what the width allows.
-Door leaves animate by type: sliding into the well, swinging out, or plugging out and along.
+Door leaves animate by type: swinging into the well, swinging out, or plugging out and along.
 
 ## 9. Tests
 
@@ -316,18 +317,14 @@ End-to-end over both buses (three with the Trollino), every fare and channel set
 
 ## 10. Still open
 
-1. Women's share of riders: a source.
-2. The Xcelsior's rear door direction; the 2023 Urbino's door types.
-3. The Trollino 12's seats and capacity for Vancouver's order:
+1. A direct source for the Xcelsior's rear door direction and for the 2023 Urbino's door types.
+2. The Trollino 12's seats and capacity for Vancouver's order:
    none found in TransLink's or Solaris's public pages,
    so it copies the 2023 Urbino 12's 21 seats and 56 standing, flagged on the page as borrowed.
-4. Level boarding: a setting per bus on the page, or one for the stop?
+3. Level boarding: a setting per bus on the page, or one for the stop?
 
-## 11. Order of work
+## 11. What is left
 
-1. Door service per door (section 3), with its tests: changes dwell numbers, so first, alone.
-2. Door types in the bus data, and their animation.
-3. The planner (sections 4 to 7) replacing the motion in `simulate`, with the tests of section 9.
-4. Squeeze display.
-5. The Trollino 12 as a third bus.
-6. Page notes: our rules, with sources.
+1. The Trollino 12 as a third bus.
+2. Level boarding (section 6).
+3. Squeeze display (section 8).
