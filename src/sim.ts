@@ -360,6 +360,8 @@ export function scenarioOf(bus: BusKey, version: Version): Scenario {
 
 /** Spacing of standing places, m, along the bus and across it: tight, as the sources' counts are crush loads. */
 export const SPOT_SPACING = 0.38;
+/** Spacing along the bus past side-facing seats, m: a hair tighter, so nobody has to stand on the aisle line instead. */
+const SPOT_SPACING_PAST_SIDE_SEATS = 0.375;
 
 /** Whether `p` is in a door's way in, between the door and the aisle's far side. */
 function inDoorway(bus: Bus, p: Point): boolean {
@@ -380,6 +382,10 @@ function fromDoors(bus: Bus, p: Point): number {
 /**
  * Every place a rider could stand: a grid over the floor behind the front door,
  * clear of the walls, the driver, and the seats and the knees of anyone in them.
+ * Beside side-facing seats, riders stand right in front of each seat rather than on the grid,
+ * so each is in the way of that seat only, and the seat fills first.
+ * The grid on that side starts just past the last of them,
+ * and nobody stands on the aisle line diagonally between its places, where shoulders would overlap.
  */
 export function standingRoom(bus: Bus): Point[] {
   const aisle = bus.width / 2;
@@ -397,12 +403,34 @@ export function standingRoom(bus: Bus): Point[] {
   for (let k = 1; aisle - k * SPOT_SPACING >= RIDER_REACH; k++)
     ys.push(aisle - k * SPOT_SPACING, aisle + k * SPOT_SPACING);
   const room: Point[] = [];
-  for (let x = x0; x < bus.length - RIDER_REACH; x += SPOT_SPACING)
-    for (const y of ys) {
+  /** The side-facing seats on the same side of the aisle as `y`. */
+  const sideSeats = (y: number): Seat[] =>
+    bus.seats.filter((s) => s.side && (s.y - aisle) * (y - aisle) > 0);
+  for (const y of ys) {
+    const beside = sideSeats(y);
+    for (const { x } of beside)
+      if (x >= x0 && clearOfSeats({ x, y })) room.push({ x, y });
+    const from = Math.max(x0, ...beside.map((s) => s.x + 0.4));
+    const step =
+      beside.length > 0 ? SPOT_SPACING_PAST_SIDE_SEATS : SPOT_SPACING;
+    for (let x = from; x < bus.length - RIDER_REACH; x += step) {
       const p = { x: Math.round(x * 1000) / 1000, y };
       if (clearOfSeats(p)) room.push(p);
     }
-  return room;
+  }
+  return room.filter(
+    (p) =>
+      p.y !== aisle ||
+      room.every((q) => {
+        const apart = Math.abs(q.x - p.x);
+        return (
+          q.y === aisle ||
+          Math.abs(q.y - aisle) > SPOT_SPACING + 0.01 ||
+          apart < 0.01 ||
+          apart > SPOT_SPACING - 0.01
+        );
+      }),
+  );
 }
 
 /**

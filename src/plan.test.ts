@@ -30,7 +30,7 @@ const FARES: Fare[] = [
   { policy: "front", method: "magneticCard" },
 ];
 /** Seconds after the doors close by when everyone has settled, on any load. */
-const SETTLED = 25;
+const SETTLED = 26;
 /** Two riders on the aisle line are at least this far apart along it, m: the closest two rows are 0.36 m apart. */
 const APART = 0.35;
 
@@ -75,6 +75,26 @@ const moved = (tr: Track, k: number): number =>
   );
 
 describe("plan", () => {
+  // The planner fills a row from its deepest place, so a place partly in front of another row's would be walked through.
+  test.each(KEYS)(
+    "%s: places on a side share a row or stand clear of it",
+    (key) => {
+      const bus = BUSES[key];
+      const aisle = bus.width / 2;
+      const spots = standingSpots(bus).filter((p) => p.y !== aisle);
+      for (const p of spots)
+        for (const q of [...bus.seats, ...spots]) {
+          if ((p.y - aisle) * (q.y - aisle) <= 0) continue;
+          const apart = Math.abs(p.x - q.x);
+          if (apart > 0)
+            expect(
+              apart,
+              `standing at ${p.x} m, beside a place at ${q.x} m`,
+            ).toBeGreaterThan(0.37);
+        }
+    },
+  );
+
   const times: number[] = [];
 
   test.each(CASES)(

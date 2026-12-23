@@ -144,6 +144,8 @@ A front door has only a rearward arm.
 Riders getting off are handed to doors in order along the bus, keeping each door's count.
 
 **Places.** Each side of a row is a stack, reached from the aisle inward.
+Standing places beside side-facing seats are right in front of the seats, one each, so they share the seats' rows.
+On a grid of their own they would be partly in front of a seat in another row, and its rider would walk through them.
 Riders who stay sit or stand behind the riders getting off, or behind the free places, in their stack.
 Where a row has standing places on both sides of the line, at most one of those two holds a rider who stays.
 Then a walker has full width and full speed.
@@ -253,7 +255,7 @@ The bus is never over capacity, so everyone has a place.
   so the page opens with some riders already moved from their random places (the user's choice, over a longer lead-in).
 - **A one-way arm uses one channel.** All the Urbino's front-door boarders walk in through its rear half,
   at twice the rate per channel, except one at the end who stops in the other half.
-- **Settling can outlast the drawing.** On crowded stops it takes up to about 20 s after the close, and the run ends after 6 s.
+- **Settling can outlast the drawing.** On crowded stops it takes up to about 25 s after the close, and the run ends after 6 s.
   By then the bus has pulled 15 m ahead, out of the drawing.
 - **A full Urbino with a few riders off** can leave someone standing on the line, whom others pass sideways.
 

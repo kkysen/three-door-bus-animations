@@ -287,7 +287,7 @@ export function planned(
         (o) =>
           o !== p &&
           isInner(o) &&
-          o.x === p.x &&
+          Math.abs(o.x - p.x) < MEET &&
           (o.y - aisle) * (p.y - aisle) < 0,
       );
       if (q !== undefined) acrossOf.set(p, q);
