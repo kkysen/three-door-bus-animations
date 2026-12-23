@@ -74,7 +74,7 @@ Its choices are in the URL too, each left out when it is ours:
 - `slowdown`: a flag, the report's 20% on its "same stops" times; used only with `stops=report`.
 - `bothfares`: a flag, the report's span from all prepaid to all tap, in place of each bus's fares.
 - `byfleet`: a flag, the report's 74% share of the savings from standard buses, by number of buses,
-  in place of our 65%, by how many riders each size carries.
+  in place of our 60%, by the miles each size runs and the riders it holds.
 - `value`: what an hour of a rider's time is worth, in whole dollars, by default `39`.
 
 `year=2019&stops=report&slowdown&bothfares&byfleet` is the report's method,

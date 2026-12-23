@@ -101,22 +101,23 @@ export const riderHours = (year: Year): number =>
  */
 export const FLEET_SHARE = 1 - 1042 / 4054;
 
-/** Active buses of New York City Transit and MTA Bus, from https://data.transportation.gov/resource/ifzt-j53d.json, 2025. */
-const STANDARD_BUSES = 3732;
-const ARTICULATED_BUSES = 1162;
-/** Riders each holds, from the MTA's press release on the B46 (https://www.masstransitmag.com/21106623). */
-const STANDARD_RIDERS = 85;
-const ARTICULATED_RIDERS = 115;
+/**
+ * Yearly miles of New York City Transit's and MTA Bus's active buses, and the riders each holds, seated and standing,
+ * averaged over those miles: the 2025 federal inventory, https://data.transportation.gov/resource/ifzt-j53d.json,
+ * its vehicle types `Bus` (all 40 ft) and `Articulated Bus` (all 60 ft).
+ */
+const STANDARD = { miles: 97_515_026, riders: 70.5 };
+const ARTICULATED = { miles: 28_263_197, riders: 113.9 };
 
 /**
- * Our share of the savings that comes from standard buses, 65%, if both sizes run equally full for equally many hours.
+ * Our share of the savings that comes from standard buses, 60%, if both sizes run equally full and equally fast.
  * What a bus saves grows with the riders boarding it and again with the riders aboard to save the time,
  * so with the square of how many it carries, next to the average bus's.
  */
 export const STANDARD_SHARE = ((): number => {
-  const fleet = STANDARD_BUSES / (STANDARD_BUSES + ARTICULATED_BUSES);
-  const average = fleet * STANDARD_RIDERS + (1 - fleet) * ARTICULATED_RIDERS;
-  return fleet * (STANDARD_RIDERS / average) ** 2;
+  const run = STANDARD.miles / (STANDARD.miles + ARTICULATED.miles);
+  const average = run * STANDARD.riders + (1 - run) * ARTICULATED.riders;
+  return run * (STANDARD.riders / average) ** 2;
 })();
 
 /** The share of all buses' savings that `choices` gives standard buses. */

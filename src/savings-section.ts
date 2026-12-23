@@ -185,7 +185,7 @@ export function savingsSection(
     ["both", "Report's: from all prepaid to all tap"],
   ]);
   const split = select([
-    ["", "65%, by how many riders they carry"],
+    ["", "60%, by miles and riders carried"],
     ["fleet", "Report's: 74%, by number of buses"],
   ]);
   const value = h("input", {
