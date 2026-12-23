@@ -9,7 +9,7 @@ The rules here were agreed in discussion; this is the design to build from.
 2. No deadlock, by construction: the plan is built in a fixed order,
    and each move waits only on moves already planned.
    Nothing is discovered by running the animation.
-3. Every boarder is through their door at their TCQSM time, before the doors close.
+3. Each door's last rider off, and the dwell, are the TCQSM's, and every boarder is through before the doors close.
    Finding a seat or a place to stand may go on after the close, and while the bus moves.
 4. Nobody is in an inward-opening door's sweep when it closes.
 5. The plan for one stop takes milliseconds, so the page can replan on every setting change.
@@ -84,7 +84,8 @@ People follow this loosely, so, as the TCQSM assumes, 25% of riders getting off 
 while boarding goes on at the same time through the other channel,
 and boarders take both channels once riders stop getting off there.
 
-This gives each rider a fixed door time: when they pass through the door.
+This gives each door's last time for getting off, and the dwell.
+The plan spaces the riders between them evenly (5.2).
 The dwell is the last door time plus the door closing, as now.
 
 ## 4. Where everyone starts
@@ -95,231 +96,161 @@ Riders getting off start where they would be riding: seated, or standing nearest
 
 ## 5. The plan
 
-A greedy 1D plan whose correctness follows from how it is built:
-riders are planned one at a time in a fixed order, each only against riders already planned,
-and every wait it needs is known from that order, never found by searching.
-Nothing is checked after the fact to find conflicts.
+Riders shift into position before the doors open, walk one-way arms of the aisle while they serve,
+and settle after the doors close.
+Every wait is on a rider earlier in a fixed order, so nothing is found by searching.
 
-### 5.1 Facts it rests on
+`α` and `β` are a door's seconds per rider off and on, standee time included.
+`c` is its channels, `a` and `b` its riders off and on.
+`E` is its last exit time and `D` the dwell, both the TCQSM's and both unchanged.
+Times are from the doors being fully open.
 
-1. **Opposite directions always pass.**
-   No stretch on our buses is single-file:
-   the narrowest are 0.645 m (Xcelsior) and 0.610 m (Urbino), against 0.56 m.
-   This is a property of each bus's seats, asserted once per bus (and for any bus added later).
-2. **Speed depends only on position.**
-   Squeeze stretches slow everyone in them, whoever else is there,
-   and riders who stay standing on the aisle line slow passers (slow zones, fixed before planning).
-   A walker paused in the aisle slows nobody beyond the stretch's own squeeze speed.
-3. **One rule between walkers:** the same direction keeps a constant `GAP` = 0.74 m centre to centre
-   (0.26 m free between bodies however they face: 0.48 m across the shoulders + 0.26 m), and nobody overtakes.
-   The gap is constant so that the bound below only ever moves forward.
-4. **Each aisle leg goes one way,** from its entry point to its exit point.
-   A leg of zero length (the rider's row is at their door lane) counts as going both ways.
+### 5.1 Two rules it rests on
 
-All times are on the frame grid (`DT`); door times are rounded to it.
+1. **A rider with nobody coming the other way walks at full speed,** 1.3 m/s, between seats too.
+   The squeeze curve of section 2 is for two people passing,
+   and an arm is one-way while it is in use, so nobody passes anybody.
+   The walking speed's own source (section 7) is for an aircraft aisle.
+   Between standers on both sides, a lone walker still goes sideways at 0.65 m/s.
+2. **Riders may stop on the aisle line when nobody has to get past them:**
+   the first ones out, before the doors open, and the last ones in, until the doors close.
+   These stops are the spare places, so no knee space is needed.
 
-### 5.2 Blocking and the clamp
+### 5.2 Door times
 
-Each planned rider has a **blocking position** on every frame, in its direction of travel,
-that only ever moves forward:
-in the aisle, where it is; outside it, a fixed point or no limit, as the batch rules below say.
+- **Off:** rider `k` crosses at `k α / c`, except the last, who crosses at `E`.
+- **On:** the last crosses at `D − 0.75`, and the others `β / c` apart before that.
+  The 0.75 s puts the last boarder clear of an inward door's leaves as they start to close:
+  0.7569 m in, against the 0.755 m needed.
 
-A new rider's **leaders** are the planned riders going the same way whose legs overlap its own within `GAP`.
-Each frame the new rider moves as far as its speed allows
-(speeding up and slowing down at `STRIDE`),
-but never past the nearest leader's blocking position minus `GAP`.
-If that bound is behind its entry point, it waits in its pocket: seat, standing spot, or door well.
+**They fit at every door.**
+The TCQSM's service gives `E ≥ α a / c` and `D ≥ (α a + β b) / c`, as that is the work its channels do.
+So the first boarder crosses at `(α a + β) / c − 0.75` or later,
+and the last exit but one at `α (a − 1) / c`.
+The difference is at least `(α + β) / c − 0.75`, which is at least 1 s.
+With no exits, the first boarder still crosses at 0.125 s or later, after the doors are open.
 
-**Why it can't fail.**
+**The last rider off** may be due out after boarding starts.
+They wait 0.77 m inside the door, clear of the leaves, in the channel that boarders use later.
+From there they need 0.853 s to the threshold, and the earliest exit is at 0.875 s, so nobody is in the leaves as they open.
 
-- **No conflicts:** of two same-direction riders with overlapping legs, the one planned second
-  stays at least `GAP` behind the first on every frame; opposite directions never conflict (fact 1).
-- **Always feasible:** blocking positions only move forward, so standing still never breaks the bound,
-  and every leader's limit ends at a finite time.
-- **No deadlock:** each rider waits only on riders planned before it.
-- **Cost:** riders × frames × leaders: milliseconds.
+### 5.3 Arms, places, and order
 
-### 5.3 Riders getting off: backward in time
+**Arms.** A door has one arm each way along the aisle, and each arm uses the channel on its side.
+An arm carries one direction at a time: all its exits, then all its boarders.
+A front door has only a rearward arm.
 
-Planned with time running backward.
-Running a valid plan backward gives a valid plan:
-the gap compares positions at the same moment, and speed limits are the same both ways.
+**Regions.** The aisle splits into regions between neighbouring doors, and one behind the last door.
+Riders getting off are handed to doors in order along the bus, keeping each door's count.
 
-Backward, each rider starts in their door's well, in their line (5.7), at their door time,
-waits there while blocked, walks the aisle to their row, and steps into their place.
-Their blocking, within this batch:
-their lane point before they enter (backward), their position while walking, no limit once at their row.
-Read forward: riders not yet up are passed (standers never block, section 2),
-and a rider stepping out behind someone already past is at least `GAP` behind them.
+**Places.** Each side of a row is a stack, reached from the aisle inward.
+Riders who stay sit or stand behind the riders getting off, or behind the free places, in their stack.
+Where a row has standing places on both sides of the line, at most one of those two holds a rider who stays.
+Then a walker has full width and full speed.
+With too few free places for that, the riders getting on and off use only the line and the wells in that region.
+The Xcelsior doesn't need this rule, as its riders are at least 2.25 s apart when anyone stands.
 
-**Lines.** Each door has one waiting line per side:
-riders whose row is in front of the door's lane wait on the front half of the well, riders from behind on the rear half,
-and a rider whose row is at the lane in the front line, counted as walking toward the rear like the rest of it.
-Everyone in a line walks the same way, toward the lane, so their legs overlap and they reach the line in their aisle order.
+**Order in an arm.**
 
-**The order.** Under the clamp (5.2), of two same-direction riders with overlapping legs,
-the one planned later is ahead in the aisle on every frame, read forward.
-Two rules are required; a third picks among the riders they leave free.
+- Off: nearest first. Everyone ahead of a rider has left, so the way is clear.
+- On: farthest first, deepest in a stack first. Nobody passes anyone who has arrived.
+  When the side places are full, the rest stop on the line, farthest first, and then in the well.
 
-1. **Required, in each line:** the later door time first;
-   at equal times (two channels' turns coinciding), the rider deeper in their row first, that is, farther from the aisle line;
-   then by position.
-   So the rider with the earlier door time is ahead in the aisle, reaches the line first, and leaves first:
-   each line is first in, first out, with no wait of its own.
-2. **Required, in each row:** a rider whose place is in another's way (5.5) after them.
-3. **Preferred, within each walking direction:** the larger projected time first.
-   A rider's **projected time** is their door time
-   plus the free walking time (at fact 2's speeds) from their door's lane on to the end of the aisle they walk toward:
-   the time they would reach that end, walking on freely.
-   Comparing it orders riders by when they would pass any fixed point of the aisle.
-   So the rider planned later, who must stay ahead, is the one who would get there first anyway.
-   Within one line it is rule 1's order.
+**The Xcelsior, boarding at the front only,** needs one exception,
+since boarders bound past the rear door can't pass it until its exits are done.
+Boarders go first to places in front of the riders still getting off,
+then anywhere in front of the rear door, and past it once it is clear.
 
-Each step plans, among riders whose required predecessors are all planned,
-the one with the largest projected time among those walking toward the front, or if none is ready, among those walking toward the rear.
-Riders walking opposite ways never constrain each other's motion (fact 1), so which direction goes first is free.
+**Where two arms meet,** the cut never splits a stack.
+If two first boarders reach the cut together, the one from the front goes first.
+The other waits at most 0.56 s, which the gap to the next rider absorbs.
 
-**The required rules never loop.**
-Along every required edge, the door time never rises:
-rule 1 by definition, and rule 2 because setup gives the rider in the way a door time no later than the other's (setup rule 2 of 5.6).
-At equal door times, every edge goes from the deeper rider to the shallower one, or by position:
-rule 1 by its tie-breaks, and rule 2 because the rider in the way is always nearer the aisle line.
-So every edge goes strictly down the ordering by door time, then depth, then position, and some rider is always ready.
+### 5.4 Nobody runs into anybody
 
-**Why it can't fail.**
-The clamp is feasible in any order: a blocked rider waits in their well.
-The order's two waits are also met by waiting longer in the well (backward), so always possible:
+| Case                                                       | Needed | There is                                                                                            |
+| ---------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------- |
+| Following at 1.3 m/s, 0.74 m apart                         | 0.57 s | 0.875 s, the least anywhere                                                                         |
+| Same row, seats: the rider ahead is off the line           | 0.65 s | 0.875 s                                                                                             |
+| Standing rows 0.38 m apart                                 | 0.56 s | 0.83 s                                                                                              |
+| Any rows up to 0.48 m apart, someone standing              | 0.65 s | 0.75 s                                                                                              |
+| Sideways between standers, Urbino (stops on the line only) | 1.14 s | 1.125 s at the front door, so use 1.14 s there: at most 0.1 s in all, and at least 0.375 s is spare |
+| Sideways between standers and turning off, Xcelsior        | 1.92 s | 2.25 s                                                                                              |
 
-- **Leaving a row in order:** a rider whose place is in another's way (section 5.5) leaves before them.
-  The rider in the way is planned after them (rule 2), so its wait is one more wait, never a deadline.
-- **Leaving a line in order:** holds by itself, from rule 1 and the clamp.
+Without standees at most 21 riders board the Urbino, so everyone gets a seat, or a stop on the line until one is reached.
+The 0.875 s gap never meets rows 0.38 m apart.
 
-The preferred rule only decides how early riders get up and how long they wait in the well,
-never whether the plan works.
-Where two doors' walks touch, it lets whoever would naturally reach the meeting point first go first,
-rather than the later door time (the old order) or the rearmost row.
+Exits are the same walks run backward, so the same table covers them.
 
-Read forward: every door time is met exactly;
-a rider held up arrives early and waits in the well;
-one whose start falls before the first frame is already walking at frame 0.
+**No deadlock.** A rider waits only for riders earlier in their arm's order,
+for exits on their arm, or, at a cut, for the arm in front.
+Exits wait for no boarder. So no wait comes back to where it started.
 
-### 5.4 Riders getting on: forward in time
+### 5.5 Enough places, and arms clear in time
 
-Planned after every rider getting off, with time running forward, in two passes:
-places first (5.5), then motion.
-Each comes through the door at their door time, waits in the well while blocked or until their place is free,
-then walks the aisle to their row and into their place.
+Two conditions depend on the counts:
 
-How riders getting off block them (their own, forward version):
-their row before they get up, their position while walking, no limit once in the well.
-A boarder's blocking: their lane point before they enter the aisle, their position while walking,
-no limit once seated or in their standing place.
+- **Places:** in each region, the free side places, line stops, and wells hold the arms that use it.
+- **Clearing:** where a boarding arm runs over places another door's exits used, those exits are done first.
 
-**The order.** Under the clamp, read forward, of two same-direction riders with overlapping legs,
-the one planned earlier is ahead in the aisle on every frame.
-Two rules are required; a third picks among the boarders they leave free.
+Both are plain sums of a stop's counts, known before anyone is planned.
+For a given number off and on, more riders staying only takes places away.
+So it is enough to check each pair at the fullest bus, once with standees and once without.
+That covers every load the page allows.
 
-1. **Required, in each channel:** by door time, so boarders enter the aisle in the order they came through the door.
-2. **Required, in each row:** a boarder whose place is in another boarder's way (5.5) after them.
-3. **Preferred, within each walking direction:** the smaller projected time first.
-   A boarder's **projected time** is their door time
-   minus the free walking time (at fact 2's speeds) from the end of the aisle they walk away from to their door's lane:
-   the time they would have passed that end, had they walked the whole way freely.
-   As in 5.3, comparing it orders boarders by when they would pass any fixed point of the aisle,
-   so the boarder planned earlier, who stays ahead, is the one who would get there first anyway.
+`.scratch/opus56/check.ts` did this for both buses, both versions, and every fare: 144,210 combinations, none failing.
 
-Each step plans, among boarders whose required predecessors are all planned,
-the one with the smallest projected time among those walking toward the rear, or if none is ready, among those walking toward the front.
-A boarder's direction is known from the places pass, which runs before any motion is planned.
+| Closest case                                                    | Spare     |
+| --------------------------------------------------------------- | --------- |
+| Urbino, all doors: 77 aboard, 57 off, 55 on                     | 5.6 s     |
+| Urbino, front door only: 35 aboard, 0 off, 42 on                | 4.0 s     |
+| Xcelsior, all doors with card readers: 62 aboard, 58 off, 76 on | 13.5 s    |
+| Xcelsior, front door only: 80 aboard, 33 off, 33 on             | 11 places |
 
-**The required rules never loop.**
-Both go strictly forward in the places pass's order:
-rule 1 because that pass goes by door time, and rule 2 because a boarder only takes a place in another's way
-once that place is taken (5.5), so by a boarder earlier in the pass.
+This is a count, not a formula, so a new bus needs the check run again.
 
-**Why it can't fail.**
-The clamp is feasible in any order: a blocked boarder waits in the well.
-Their place's free time is exact when they are planned:
-every rider getting off is planned, and so is every boarder whose place theirs is in the way of (rule 2).
-The preferred rule only decides how long boarders wait in the well, never whether the plan works.
+### 5.6 Before the doors open
 
-### 5.5 Places
+Riders start exactly where setup puts them.
+Then, one at a time, as early as needed:
 
-Each place has a **way set**: the places between it and the aisle, by the setup's `inWay`
-(the aisle seat of a window seat; on the rear bench, the middle seat for the others).
-A place on the aisle line is in no way set: a rider standing there is in the aisle, passed under the 1D rules.
-A place is free from the latest of:
-its holder's leaving time, the leaving time of every place in its way set,
-and the time the holder of any place it is in the way of is seated.
-A place whose way set holds a rider who stays, or a boarder, is never free.
+1. Riders standing on the line step into the wells, or to line stops no arm needs.
+2. A rider getting off who is behind someone who stays trades places with them.
+3. If a region has too few free places for its boarders, a rider who stays moves to another region, by the same trade.
+4. The first riders out may walk to their line stops.
 
-**The places pass** goes through boarders by door time (ties by channel, then turn).
-A place is **open** to a boarder when nobody holds it for good,
-its way set holds nobody for good (else it is never free),
-and every place it is in the way of is already held for good:
-by a rider who stays, or by a boarder earlier in the pass.
-So a row fills from its deepest place outward, and no place is ever left behind a boarder in its way.
-Each boarder takes, among open places, the one setup's preference order picks
-(seats first, nearest their channel, as now),
-counting a place as free if it is free by the earliest time the boarder could reach it,
-that time estimated from the free walk alone, and a place in a boarder's way counted free once that boarder could be seated.
-The estimate only picks the place; the motion pass waits for the exact free time.
-Waiting only delays them, so they never wait in the aisle for a place.
-If nothing is free by then, they take the open place free soonest and wait in the well for it.
+Riders with nobody in their way stay where they are until their walk out.
 
-**Some place is always open.**
-The bus is never over capacity, so some place is not held for good.
-Of those, the deepest in its row has every place it is in the way of deeper, so held for good,
-and it is open unless a rider who stays is in its way set.
-So some place is open unless every place not held for good is behind a rider who stays (an empty window seat beside one);
-then section 6's step-aside is needed, and the planner throws rather than guess.
+**A trade always works.**
+It takes at most four people out of their places at once:
+one in the way in each row (two on the bench), and one of the two trading.
+The wells and the line stops between seats hold them, and one walker can pass someone standing there, two bodies in at least 0.61 m.
+On a full Urbino there are six wells and four such stops, less four riders from the line and two stops at the rows in use: four.
+On a full Xcelsior there are two wells, the line at the front door, and at least two line stops, less one rider: four.
 
-### 5.6 Setup changes
+### 5.7 After the doors close
 
-1. **Boarders' places are chosen in the planner (5.5),** not in setup.
-2. **Each channel takes riders getting off from its own side of the door, nearest first, by door time** (the end of each turn).
-   A door's turns, their times, and their channels stay as section 3 hands them out;
-   only who takes each turn changes.
-   Each side's line (5.3) goes to the channel on that side,
-   and once a side has nobody left to get off, its channel helps the other side, as section 3's pooling already does.
-   Since each channel still takes the next rider as soon as it is free, the door times and the dwell don't change.
-   So a rider only crosses to the other side's channel when nobody is left in that side's line, and crosses nobody (5.7).
-   Within a row, the rider in the way gets the earlier turn (or an equal one, when two channels' turns coincide);
-   a row's riders are all on one side, so this is the side's own nearest-first order.
-   Ordering by the end rather than the start keeps this true when two channels serve at different speeds
-   (the two-way penalty on one of them), so 5.3 rests on it by construction.
-   If a row's riders getting off are split between two doors, the rider in the way takes the earlier of their two turns,
-   swapping doors with the other (same places, same counts per door).
-3. **A rider who stays and stands in the way of a seat of a rider getting off trades places with them:**
-   the one who stays sits, and the one getting off starts standing there.
+Riders on the line and in the wells go to the places left, one at a time, the one nearest each place first.
+If a free place is behind someone, that person moves into it and leaves theirs.
+The bus is never over capacity, so everyone has a place.
 
-### 5.7 Waiting in the well
+### 5.8 What it costs
 
-Waiters form first-in, first-out columns along the door's line:
-for riders getting off, one per side of the door (5.3); for riders getting on, one per channel.
-A waiter's place in their column is exact from the times:
-the number of riders in the same column who arrived before them and are still waiting.
+- **On a crowded bus, trades happen before the first frame,**
+  so the page opens with some riders already moved from their random places (the user's choice, over a longer lead-in).
+- **A one-way arm uses one channel.** All the Urbino's front-door boarders walk in through its rear half,
+  at twice the rate per channel, except one at the end who stops in the other half.
+- **`TAIL` may need to be longer.** Settling after the close isn't timed yet, and the run ends 6 s after it.
 
-- Riders getting off: each column runs from the door along its own half of the well, its front at the door.
-  The rider at the front of each column goes through the door at their door time, by the channel of their turn.
-  That is their own side's channel, unless their side's channel is helping after the other side ran out (5.6),
-  and then the half of the well they cross is empty.
-  From the moment the other side's line is empty for good, a column's front is two wide, one place at each channel:
-  its first two waiters stand at the door, the one with the helping channel's turn in the empty half,
-  and the rest follow one place back each.
-  So two channels' turns that coincide (both taking this column's riders) let two riders leave at once.
-  The two may sidestep past each other in the well to reach their places; this is the only crossing left, within one line.
-  The one exception is the front door's 25% (section 3), which has a single channel for getting off:
-  a rider from in front of its lane crosses the boarders' channel to reach it, as the TCQSM's two-way flow does there.
-- Riders getting on: the front is at the aisle end,
-  and every place is clear of an inward door's sweep, reached straight from the door.
-- No column is capped: past the well, it continues on the aisle line within the door's full-width stretch
-  (a column of riders getting off on its own side of the lane),
-  where standing blocks and slows nobody.
+### 5.9 What is argued, and what is checked
+
+- 5.2 to 5.4 are arguments from the TCQSM's service and the walking speeds.
+- 5.5 is arithmetic over every load.
+- 5.6's trade is argued from a count of places. No program has run it.
+- No 2D check was made.
 
 ## 6. Making room: step aside, push in, step off
 
-The plan of section 5 never needs these, given its setup changes (5.6).
+The plan of section 5 needs only trades before the doors open (5.6) and moving deeper after they close (5.7).
 They are the agreed rules for when it does, e.g. riders who stay pushed further in by a fuller bus.
 
 When a planned move needs to pass or reach a spot where someone is in the way:
@@ -340,8 +271,8 @@ Pushing always ends at a free place, because the bus is never over capacity.
 ## 7. Speeds
 
 - Walking: 1.3 m/s (`WALK`; Engelmann et al. 2020 model 1.34 m/s for an aircraft aisle).
-- Following: stop at 0.26 m behind the rider ahead (same source), as a constant `GAP` of 0.74 m between centres (5.1).
-- Squeezing: the curve in section 2.
+- Following: stop at 0.26 m behind the rider ahead (same source), as a constant `GAP` of 0.74 m between centres.
+- Squeezing past someone: the curve in section 2. Alone, full speed, or 0.65 m/s sideways between two standers (5.1).
 - Riders getting off start early enough instead of rushing; the `WALK * 1.6` rush goes away.
 - Accelerating and turning as now (`STRIDE`, `TURN`).
 
@@ -358,7 +289,7 @@ End-to-end over both buses (three with the Trollino), every fare and channel set
 
 1. No two ovals overlap in any frame.
 2. Everyone reaches their final place by the end; nobody is left mid-aisle.
-3. Every boarder is through their door at their door time, before the close.
+3. Every boarder is through their door at their time in 5.2, before the close.
 4. Nobody is in an inward door's sweep at the close.
 5. The dwell matches the door times of section 3.
 6. Planning one stop takes under 50 ms.
