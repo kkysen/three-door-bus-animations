@@ -379,6 +379,10 @@ export function planned(
         .map((r) => r.end),
     ),
   );
+  /** When each door's own riders are all through, by the TCQSM: `D` at the slowest door. */
+  const ownEnd = doors.map((_, d) =>
+    Math.max(0, ...riders.filter((r) => doorOf(r) === d).map((r) => r.end)),
+  );
   const offEvery = doors.map((d) => alightTime(scenario, d) / d.channels);
   const onEvery = doors.map(
     (d) => (boardTime(scenario.fare) + standeeSeconds(scenario)) / d.channels,
@@ -763,7 +767,7 @@ export function planned(
           n: onCount[0] ?? 0,
           far: (p) => {
             const here =
-              D -
+              (ownEnd[0] as number) -
               LAST_ON -
               ((onCount[0] ?? 0) - 1) * (onEvery[0] as number) +
               (p.x - at) / WALK;
@@ -948,13 +952,26 @@ export function planned(
       early.set(first, (early.get(first) ?? 0) + CUT_APART - Math.abs(gap));
     }
 
+  /** When a rider getting off, `e`, passes `x` on the aisle line. */
+  const exitAt = (e: Exit, x: number): number =>
+    e.start +
+    timeTo(e.walk, Math.abs(e.spot.y - aisle) + Math.abs(x - e.spot.x));
+  /**
+   * When each door is done boarding: as soon as its own riders are through,
+   * or later by as long as another door's riders getting off are in the aisle its boarders walk into, but by `D` at the latest.
+   */
+  const boardEnd = ownEnd.slice();
+  /** When door `d`'s boarder `k` crosses the threshold. */
+  const boardAt = (d: number, k: number): number =>
+    (boardEnd[d] as number) -
+    LAST_ON -
+    ((onCount[d] as number) - 1 - k) * (onEvery[d] as number);
+
   /** Which channel each arm's boarders use: their own side's, unless the last rider off is still leaving through it. */
   const boardLane = (d: number, side: -1 | 1): number => {
     const exiting = exitOrder[d] as number[];
     const last = exiting[exiting.length - 1];
-    const ahead =
-      (onCount[d] as number) - 1 - (boardArms[d] ?? []).indexOf(side);
-    const start = D - LAST_ON - ahead * (onEvery[d] as number);
+    const start = boardAt(d, (boardArms[d] ?? []).indexOf(side));
     const shared =
       last !== undefined &&
       armOf(d, xOf(last)) === side &&
@@ -1042,10 +1059,44 @@ export function planned(
   });
 
   // ---- Riders getting on (5.3): farthest first, among places the riders getting off have cleared ----
-  /** When a rider getting off, `e`, passes `x` on the aisle line. */
-  const exitAt = (e: Exit, x: number): number =>
-    e.start +
-    timeTo(e.walk, Math.abs(e.spot.y - aisle) + Math.abs(x - e.spot.x));
+  doors.forEach((_, d) => {
+    let late = 0;
+    for (const side of [-1, 1] as const) {
+      // Whoever is first in an arm comes soonest, so once the way is clear for them, it is for the rest.
+      const first = (boardArms[d] ?? []).indexOf(side);
+      if (first < 0) continue;
+      const at = boardLane(d, side);
+      const reach = side * (reachOf(d, side) - at) + GAP;
+      const inside = boardAt(d, first) + (W - aisle) / WALK;
+      for (const e of exits) {
+        if (e.door === d) continue;
+        // The stretch of the arm the rider getting off uses, m from the lane.
+        const row = side * (e.row - at);
+        const lane = side * (e.laneX - at);
+        const near = Math.max(-GAP, Math.min(row, lane));
+        const far = Math.min(reach, Math.max(row, lane));
+        if (near > far) continue;
+        const leaves = lane > row ? far : near;
+        const clear =
+          exitAt(e, at + side * leaves) +
+          (leaves === lane ? OFF_LINE : 0) +
+          // A frame to spare, so rounding can't have the first boarder find the way still blocked.
+          DT;
+        late = Math.max(late, clear - inside - Math.max(0, near - GAP) / WALK);
+      }
+    }
+    boardEnd[d] = Math.min(D, (ownEnd[d] as number) + late);
+  });
+  // Where one door's boarders go as far as the next door's way in, the two lines are timed to pass each other there,
+  // so both doors keep that timing, and board only as much sooner than `D` as the later one can.
+  const reaches = (d: number, side: -1 | 1): boolean =>
+    side * (laneFor(d + side, side > 0 ? -1 : 1) - reachOf(d, side)) < MEET;
+  for (const d of [...doors.keys(), ...[...doors.keys()].reverse()])
+    if (d + 1 < nd && (reaches(d, 1) || reaches(d + 1, -1)))
+      boardEnd[d] = boardEnd[d + 1] = Math.max(
+        boardEnd[d] as number,
+        boardEnd[d + 1] as number,
+      );
   interface Boarding extends Trip {
     spot: Spot;
     /** When they stop at `spot`. */
@@ -1066,8 +1117,7 @@ export function planned(
         .slice(k + 1)
         .filter((s) => s === boardArms[d]?.[k]).length,
       last: k === (onCount[d] as number) - 1,
-      cross:
-        D - LAST_ON - ((onCount[d] as number) - 1 - k) * (onEvery[d] as number),
+      cross: boardAt(d, k),
     })),
   );
   queue.sort((a, b) => a.cross - b.cross || a.d - b.d);

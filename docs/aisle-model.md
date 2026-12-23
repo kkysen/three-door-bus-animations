@@ -103,7 +103,8 @@ Every wait is on a rider earlier in a fixed order, so nothing is found by search
 
 `α` and `β` are a door's seconds per rider off and on, standee time included.
 `c` is its channels, `a` and `b` its riders off and on.
-`E` is its last exit time and `D` the dwell, both the TCQSM's and both unchanged.
+`E` is its last exit time, `F` when its own riders are all through, and `D` the dwell, all the TCQSM's and all unchanged.
+`D` is the largest `F` of any door.
 Times are from the doors being fully open.
 
 ### 5.1 Two rules it rests on
@@ -120,16 +121,25 @@ Times are from the doors being fully open.
 ### 5.2 Door times
 
 - **Off:** rider `k` crosses at `k α / c`, except the last, who crosses at `E`.
-- **On:** the last crosses at `D − 0.75`, and the others `β / c` apart before that.
+- **On:** the last crosses at `F − 0.75`, and the others `β / c` apart before that,
+  so a door starts boarding as soon as its own riders are off, whatever the other doors are doing.
   The 0.75 s puts the last boarder clear of an inward door's leaves as they start to close:
   0.7569 m in, against the 0.755 m needed.
 
 **They fit at every door.**
-The TCQSM's service gives `E ≥ α a / c` and `D ≥ (α a + β b) / c`, as that is the work its channels do.
+The TCQSM's service gives `E ≥ α a / c` and `F ≥ (α a + β b) / c`, as that is the work its channels do.
 So the first boarder crosses at `(α a + β) / c − 0.75` or later,
 and the last exit but one at `α (a − 1) / c`.
 The difference is at least `(α + β) / c − 0.75`, which is at least 1 s.
 With no exits, the first boarder still crosses at 0.125 s or later, after the doors are open.
+
+**A door waits for another door's exits only where they share the aisle.**
+If riders getting off by another door are still in the stretch an arm's boarders walk into,
+all the door's boarding moves later, just until the first boarder in each arm finds it clear.
+Later boarders in the arm find it clear too.
+Where a door's boarders go as far as the next door's way in, the two lines are timed to pass each other there,
+so both doors move by the same amount: that of the one closer to `D`.
+It never moves later than the last boarder crossing at `D − 0.75`, which section 5.5 shows always works.
 
 **The last rider off** may be due out after boarding starts.
 They wait 0.77 m inside the door, clear of the leaves, in the channel that boarders use later.
@@ -211,6 +221,8 @@ Both are plain sums of a stop's counts, known before anyone is planned.
 For a given number off and on, more riders staying only takes places away.
 So it is enough to check each pair at the fullest bus, once with standees and once without.
 That covers every load the page allows.
+It takes every door's boarding at its latest, ending at `D − 0.75`.
+A door boards sooner than that only once the other doors' exits are out of its way (5.2).
 
 `.scratch/opus56/check.ts` did this for both buses, both versions, and every fare: 144,210 combinations, none failing.
 

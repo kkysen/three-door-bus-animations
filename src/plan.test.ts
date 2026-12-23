@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { planned } from "./plan.ts";
 import {
+  BOARD,
   BUSES,
   capacityOf,
   dwellOf,
@@ -38,11 +39,11 @@ const APART = 0.35;
 function loads(bus: BusKey): [number, number, number][] {
   const cap = capacityOf(bus);
   const out = new Map<string, [number, number, number]>();
-  for (const onBoard of [0, 1, 20, 35, 49, 56, 63, 70, cap - 1, cap])
+  for (const onBoard of [0, 1, 11, 17, 20, 35, 49, 56, 63, 70, cap - 1, cap])
     for (const alighting of [0, 1, 7, 20, 42, onBoard - 1, onBoard]) {
       if (alighting < 0 || alighting > onBoard) continue;
       const room = cap - onBoard + alighting;
-      for (const boarding of [0, 1, 8, 14, 35, room])
+      for (const boarding of [0, 1, 8, 14, 35, 59, 75, room])
         if (boarding <= room)
           out.set([onBoard, alighting, boarding].join("/"), [
             onBoard,
@@ -142,6 +143,9 @@ describe("plan", () => {
               9,
             );
         });
+        // Nobody waits for a place beyond the bus's rear.
+        for (const t of trips)
+          expect(t.row, `${at}: rider ${t.rider}`).toBeLessThan(bus.length);
         // Each rider's track crosses the threshold when their trip says, from the doors opening to their closing.
         for (const t of trips) {
           expect(t.cross, at).toBeGreaterThanOrEqual(0);
@@ -210,6 +214,25 @@ describe("plan", () => {
       }
     },
     120_000,
+  );
+
+  // A door with less to do doesn't wait for the busiest one.
+  test.each(KEYS.flatMap((key) => VERSIONS.map((v) => [key, v] as const)))(
+    "%s %s: each door starts boarding within a rider's time of its last one off",
+    (key, version) => {
+      const s = scenarioOf(key, version);
+      const { trips } = planned(setupOf(s), dwellOf(s));
+      for (const door of BUSES[key].doors.keys()) {
+        const cross = (off: boolean): number[] =>
+          trips
+            .filter((t) => t.door === door && t.off === off)
+            .map((t) => t.cross);
+        expect(
+          Math.min(...cross(false)) - Math.max(...cross(true)),
+          `door ${door}`,
+        ).toBeLessThan(BOARD);
+      }
+    },
   );
 
   // Fast enough to replan on every setting change.
