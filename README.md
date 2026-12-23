@@ -132,6 +132,12 @@ It saves into a `bus-feed` folder beside it, or one named after the command.
 A minute that fails is skipped, and it can be stopped with Ctrl+C and started again at any time.
 Recordings from several computers can be copied into one folder.
 
+`bun scripts/bus-loads.ts <folder> [first day] [last day]` then gives each size's average riders aboard,
+and the share of the savings standard buses would give with them.
+Use ordinary weeks, from `2027-01-04`: the first recordings are over the holidays.
+It also says how much of the time each size gave a count,
+which matters as many of the older articulated buses never do.
+
 ## Working on it
 
 ```sh
