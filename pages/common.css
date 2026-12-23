@@ -39,6 +39,33 @@ h1 {
   margin: 0;
   text-wrap: balance;
 }
+/* A page's title, with a button to the other page beside it, or under it on a phone. */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 24px;
+}
+.page-link {
+  padding: 6px 16px;
+  border: 1px solid var(--blue);
+  border-radius: 4px;
+  color: var(--blue);
+  font-weight: 600;
+  text-decoration: none;
+}
+.page-link:hover {
+  background: var(--blue);
+  color: #fff;
+}
+.page-link:focus-visible {
+  outline: 3px solid var(--alight);
+  outline-offset: 2px;
+}
+.page-head + .lede {
+  margin-top: 12px;
+}
 .lede {
   margin: 6px 0 0;
   color: var(--muted);

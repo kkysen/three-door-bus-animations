@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, rm, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Browser, chromium, type Page } from "playwright";
 import { dwellOf, endOf, type Scenario, scenarioOf } from "../src/sim.ts";
 import { ffmpegFromFrames, loopSeconds, renderFrames } from "./frames.ts";
@@ -16,9 +16,10 @@ const ROOT = resolve(import.meta.dir, "..");
 const OUT = join(ROOT, ".scratch", "test-exports");
 const PAGE_DIR = join(OUT, "page");
 const SVG_DIR = join(OUT, "svg");
-const PAGE = join(PAGE_DIR, "dist", "bus-stop", "index.html");
+const PAGE = join(PAGE_DIR, "dist", "index.html");
+/** Where the bus stop page was before it became the main page. */
+const OLD_PAGE = join(PAGE_DIR, "dist", "bus-stop", "index.html");
 const CHANNELS_PAGE = join(PAGE_DIR, "dist", "door-channels", "index.html");
-const ROOT_PAGE = join(PAGE_DIR, "dist", "index.html");
 
 /** Each SVG, and the moment of its animation, s, that its still frame shows. */
 const SVGS = [
@@ -186,7 +187,7 @@ test("every page shows its version, commit, and date in the reader's time zone, 
   });
   try {
     await page.route(/^https?:/, (route) => route.abort());
-    for (const file of [ROOT_PAGE, PAGE, CHANNELS_PAGE]) {
+    for (const file of [PAGE, CHANNELS_PAGE]) {
       await page.goto(pathToFileURL(file).href);
       const link = page.locator(".version a");
       expect(await link.isVisible()).toBe(false);
@@ -677,7 +678,7 @@ describe("the bus stop page's buses", () => {
     const host = join(PAGE_DIR, "host.html");
     await Bun.write(
       host,
-      `<!doctype html><body style="margin:0"><iframe src="dist/bus-stop/index.html?embed&b=xd40.20.20.20.off.c" style="width:600px;border:0"></iframe>
+      `<!doctype html><body style="margin:0"><iframe src="dist/index.html?embed&b=xd40.20.20.20.off.c" style="width:600px;border:0"></iframe>
 <script>
   window.heights = [];
   addEventListener("message", (e) => window.heights.push(e.data));
@@ -705,15 +706,49 @@ describe("the bus stop page's buses", () => {
   }, 30_000);
 });
 
-describe("the root page", () => {
-  test("it links to both pages", async () => {
-    const html = await Bun.file(ROOT_PAGE).text();
-    expect(html).toContain("Three Doors Open: A Busy Stop");
-    expect(html).toMatch(/<a\s+href="bus-stop\/"/);
-    expect(html).toMatch(/<a\s+href="door-channels\/"/);
-    expect(await Bun.file(PAGE).exists()).toBe(true);
-    expect(await Bun.file(CHANNELS_PAGE).exists()).toBe(true);
-  });
+describe("getting between the pages", () => {
+  test("every relative link leads to a page, and each page has a button to the other", async () => {
+    const { page, errors } = await stopPage();
+    try {
+      for (const [file, other] of [
+        [PAGE, CHANNELS_PAGE],
+        [CHANNELS_PAGE, PAGE],
+      ] as const) {
+        await page.goto(pathToFileURL(file).href);
+        const target = (href: string): string =>
+          fileURLToPath(new URL("index.html", href));
+        const button = page.locator("a.page-link");
+        expect(await button.isVisible()).toBe(true);
+        expect(
+          target(await button.evaluate((a) => (a as HTMLAnchorElement).href)),
+        ).toBe(other);
+        const hrefs = await page.evaluate(() =>
+          [...document.querySelectorAll("a")]
+            .filter((a) => a.getAttribute("href")?.endsWith("/"))
+            .map((a) => a.href)
+            .filter((href) => href.startsWith("file:")),
+        );
+        for (const href of hrefs)
+          expect(await Bun.file(target(href)).exists()).toBe(true);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("the bus stop's old address goes to the main page with its settings", async () => {
+    const { page, errors } = await tab();
+    try {
+      const search = "?embed&b=xd40.40.20.20.off.c";
+      await page.goto(pathToFileURL(OLD_PAGE).href + search);
+      await page.waitForURL(pathToFileURL(PAGE).href + search);
+      expect(await page.locator(".bus").count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
 });
 
 describe("the door channels page", () => {

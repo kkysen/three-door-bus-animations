@@ -1,5 +1,5 @@
 // Builds the pages into `dist/`, each with its script and the shared style (both minified) inlined so the file works on its own:
-// `dist/index.html`, `dist/bus-stop/index.html`, and `dist/door-channels/index.html`.
+// `dist/index.html`, `dist/door-channels/index.html`, and `dist/bus-stop/index.html`, which only redirects.
 
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -10,10 +10,10 @@ const STYLE = "<!-- common.css -->";
 
 /** Each page's HTML in `pages/`, its script in `src/` if it has one, and where it is written. */
 const PAGES = [
-  { html: "pages/index.html", script: undefined, out: "dist/index.html" },
+  { html: "pages/index.html", script: "src/page.ts", out: "dist/index.html" },
   {
     html: "pages/bus-stop/index.html",
-    script: "src/page.ts",
+    script: undefined,
     out: "dist/bus-stop/index.html",
   },
   {

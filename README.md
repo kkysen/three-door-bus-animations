@@ -11,13 +11,15 @@ and split on/off, where those are different channels.
 One simulation, `src/sim.ts`, and one drawing of it, `src/scene.ts`,
 make all of these, so they cannot drift apart:
 
-- `pages/bus-stop/index.html`: the interactive page, comparing any number of buses, each with its own riders, fares, and busiest channel,
+- `pages/index.html`: the main page, the interactive bus stop, comparing any number of buses, each with its own riders, fares, and busiest channel,
   on one time slider, its settings in its URL;
-  `bun run build` writes it, its script and the shared style `pages/common.css` inlined, to `dist/bus-stop/index.html`,
-  served at `/bus-stop/`.
+  `bun run build` writes it, its script and the shared style `pages/common.css` inlined, to `dist/index.html`,
+  served at `/`.
 - `pages/door-channels/index.html`: the door channels animation on its own page, with the same `embed` flag and height message,
   written to `dist/door-channels/index.html`, served at `/door-channels/`.
-- `pages/index.html`: a short root page linking to both, written to `dist/index.html`.
+  The main page links to it from a button by its title and wherever it mentions door channels.
+- `pages/bus-stop/index.html`: redirects `/bus-stop/`, where the bus stop used to be, to the main page,
+  keeping the settings in its URL, so old links and embeds still work.
 - `scripts/version.ts`: the version in the corner of each page, hidden when embedded:
   `major.minor` from `package.json`, then the number of commits.
   Tapping it shows the commit and its date.
@@ -62,7 +64,7 @@ Changing a setting on the page rewrites its URL, so it can be copied to share th
 
 ### Embedding
 
-`embed` shows only the comparison, without the page's title, intro, notes, door channels figure, and downloads,
+`embed` shows only the comparison, without the page's title, door channels button, notes, and downloads,
 and `lock` hides each bus's controls and the buttons to add and remove buses,
 showing each bus's settings in words instead, for a fixed figure.
 Both are flags, taking no value: `?embed&lock&b=xd40.20.20.20.off.c`.
@@ -70,12 +72,12 @@ Both are flags, taking no value: `?embed&lock&b=xd40.20.20.20.off.c`.
 In a frame, the page posts its height to the page around it whenever that changes,
 as `{ type: "three-door-bus:height", height }`, `height` in CSS pixels.
 This sizes each frame on a host page to fit, however many it has,
-with the page's deployed URL in place of `bus-stop/index.html`
+with the page's deployed URL in place of `index.html`
 (`door-channels/index.html?embed` works the same, and takes no other flags):
 
 ```html
 <iframe
-  src="bus-stop/index.html?embed&b=xd40.20.20.20.off.c&b=urbino.20.20.20.off.c"
+  src="index.html?embed&b=xd40.20.20.20.off.c&b=urbino.20.20.20.off.c"
   title="Bus stop"
   style="width: 100%; border: 0"
 ></iframe>
@@ -96,7 +98,7 @@ bun run typecheck
 bun run fmt:check
 bun run lint
 bun test
-bun run build && bun run shots dist/bus-stop/index.html .scratch/shots 1 4 8
+bun run build && bun run shots dist/index.html .scratch/shots 1 4 8
 ```
 
 `bun run dev [port]` builds the pages and serves `dist/` at `http://127.0.0.1:8137/` by default,
@@ -113,7 +115,7 @@ The workflow runs them too, before it builds.
 the given numbers of seconds after it loads,
 and fails if the page scrolls sideways;
 a query string after the page's path, quoted, is passed to it, as in
-`bun run shots 'dist/bus-stop/index.html?b=xd40.40.20.20.off.c' .scratch/shots 4`.
+`bun run shots 'dist/index.html?b=xd40.40.20.20.off.c' .scratch/shots 4`.
 The SVGs and the video set their text in Yaldevi,
 which `scripts/font.ts` downloads, pinned and checked by its hash,
 into `~/.cache/three-door-bus-animations`.

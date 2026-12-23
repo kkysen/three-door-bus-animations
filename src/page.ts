@@ -191,6 +191,10 @@ const tcqsm = (n: number): HTMLAnchorElement =>
     `p. 6-${n}`,
   );
 
+/** `text` as a link to the door channels page, in a new tab, as this page can be embedded. */
+const channelsLink = (text: string): HTMLAnchorElement =>
+  h("a", { href: "door-channels/", target: "_blank", rel: "noopener" }, text);
+
 /** Gives each control with an info panel its own id, as the page can show several buses. */
 let infoFields = 0;
 
@@ -249,7 +253,9 @@ const faresInfo = (): (Node | string)[] => [
   h(
     "p",
     {},
-    "A door channel is a path for one person at a time. Time for each rider to get on through one (TCQSM ",
+    "A ",
+    channelsLink("door channel"),
+    " is a path for one person at a time. Time for each rider to get on through one (TCQSM ",
     tcqsm(10),
     "):",
   ),
@@ -302,7 +308,9 @@ const busiestInfo = (): (Node | string)[] => [
   h(
     "p",
     {},
-    "Each channel of the busiest door gets a share of riders set by the TCQSM, and the other doors split the rest evenly (",
+    "Each ",
+    channelsLink("channel"),
+    " of the busiest door gets a share of riders set by the TCQSM, and the other doors split the rest evenly (",
     tcqsm(78),
     ").",
   ),
