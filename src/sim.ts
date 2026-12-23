@@ -101,6 +101,8 @@ export interface ChannelLoad {
 
 export interface Bus {
   name: string;
+  /** Its name where there is little room. */
+  short: string;
   detail: string;
   length: number;
   width: number;
@@ -164,6 +166,7 @@ const URBINO_DOORS: Door[] = [
 // (https://www.solarisbus.com/public/assets/content/pojazdy/2024/Solaris_Urbiono_18_electric_omnibusspiegel.pdf).
 // Door centers and the bellows are measured from that sheet's curb-side elevation, whose axles match its data within 50 mm.
 const URBINO18: Omit<Bus, "name" | "detail" | "seats" | "standing" | "seed"> = {
+  short: "Urbino 18",
   length: 18.0,
   width: URBINO_W,
   axles: [2.7, 2.7 + 5.9, 2.7 + 5.9 + 6.0],
@@ -197,6 +200,7 @@ export const BUSES: Record<BusKey, Bus> = {
   // and the last side-facing seat on the street side up front.
   xd40: {
     name: "New Flyer Xcelsior 40 ft",
+    short: "Xcelsior 40",
     detail: "2 doors, 2 channels",
     length: 12.446,
     width: XD40_W,
@@ -270,6 +274,7 @@ export const BUSES: Record<BusKey, Bus> = {
   },
   urbino: {
     name: "Solaris Urbino 12 electric (2023)",
+    short: "Urbino 12",
     detail: "3 doors, 6 channels",
     length: 12.0,
     width: URBINO_W,
@@ -318,6 +323,7 @@ export const BUSES: Record<BusKey, Bus> = {
   // https://commons.wikimedia.org/wiki/File:NFI_Excelsior_articulated_bus_-_in_MTA_NYC_Transit_Livery_GK_11_4_2023.jpg).
   xd60: {
     name: "New Flyer Xcelsior 60 ft",
+    short: "Xcelsior 60",
     detail: "3 doors, 3 channels",
     length: 18.517,
     width: 2.591,

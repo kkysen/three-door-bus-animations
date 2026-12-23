@@ -67,8 +67,12 @@ Changing a setting on the page rewrites its URL, so it can be copied to share th
 
 ### What the buses would save
 
-Under the buses, the page works out what replacing New York's standard buses, if all were like the first bus,
-with each of the others would save riders in a year, in `src/savings.ts`.
+Under the buses, the page works out what replacing New York's buses would save riders in a year, in `src/savings.ts`:
+its standard buses, if all were like the first standard bus shown, with each other one shown,
+and its articulated buses likewise.
+With one replacement of each size, it adds them up.
+Today's articulated buses, when the first is an `xd60`, are 46% Nova LFS Artics,
+which the page doesn't show but counts, with two channels at the front door.
 Its choices are in the URL too, each left out when it is ours:
 
 - `year`: the year of the National Transit Database's ridership, `2019` to `2025`, by default `2025`.
@@ -78,11 +82,11 @@ Its choices are in the URL too, each left out when it is ours:
 - `bothfares`: a flag, the report's span from all prepaid to all tap, in place of each bus's fares.
 - `byfleet`: a flag, the report's 74% share of the savings from standard buses, by number of buses,
   in place of our 60%, by the miles each size runs and the riders it holds.
+- `narrowdoors`: a flag, the report's one channel at every door of today's articulated buses, Novas too.
 - `value`: what an hour of a rider's time is worth, in whole dollars, by default `39`.
 
-`year=2019&stops=report&slowdown&bothfares&byfleet` is the report's method,
+`year=2019&stops=report&slowdown&bothfares&byfleet&narrowdoors` is the report's method,
 which `src/savings.test.ts` checks against its published table and hours.
-The report also counts articulated buses, which the page doesn't have yet.
 
 ### Embedding
 

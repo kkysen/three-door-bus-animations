@@ -4,13 +4,16 @@ import { h } from "./dom.ts";
 import {
   boardingsPerBusHour,
   type Choices,
+  isArticulated,
+  isMixed,
   OURS,
   type Range,
   REPORTS,
   riderHours,
   type Savings,
   savings,
-  standardShare,
+  sizeShare,
+  together,
   type Stops,
   YEARS,
 } from "./savings.ts";
@@ -45,66 +48,91 @@ function dollars(r: Range): string {
 
 const flipped = (r: Range): Range => ({ low: -r.high, high: -r.low });
 
-/** The sentence for replacing bus 1 with bus `n`. */
-function headline(to: Scenario, n: number, s: Savings): HTMLElement {
-  const start = `Replacing New York's standard buses, if all were like bus 1, with bus ${n}, the ${BUSES[to.bus].name},`;
-  const amounts = (r: Savings): (Node | string)[] => [
-    h("strong", {}, `${span(r.hours, millions, " million hours")} a year`),
-    ", worth ",
-    h("strong", {}, dollars(r.dollars)),
-    ".",
-  ];
-  const { low, high } = s.perRider;
-  if (Math.max(Math.abs(low), Math.abs(high)) < 0.005)
-    return h("p", { className: "headline" }, start, " would save no time.");
-  if (low >= 0)
-    return h(
-      "p",
-      { className: "headline" },
-      start,
-      " would save riders ",
-      ...amounts(s),
-    );
-  if (high <= 0)
-    return h(
-      "p",
-      { className: "headline" },
-      start,
-      " would cost riders ",
-      ...amounts({
-        ...s,
-        hours: flipped(s.hours),
-        dollars: flipped(s.dollars),
-      }),
-    );
-  return h(
-    "p",
-    { className: "headline" },
-    start,
-    " could cost riders time or save it: ",
-    ...amounts(s),
-  );
-}
-
-/** Bus `n` on the page, and what replacing bus 1 with it saves. */
+/** Two buses of one size on the page, by their numbers, and what replacing all of New York's of that size saves. */
 interface Compared {
+  from: Scenario;
+  fromN: number;
   to: Scenario;
   n: number;
   saved: Savings;
 }
 
+/** Each size's first bus on the page with each other of its size, which could replace it. */
+function comparisons(shown: Scenario[], choices: Choices): Compared[] {
+  const buses = shown.map((s, i) => ({ s, n: i + 1 }));
+  return [false, true].flatMap((articulated) => {
+    const [first, ...rest] = buses.filter(
+      ({ s }) => isArticulated(s.bus) === articulated,
+    );
+    if (first === undefined) return [];
+    return rest.map(({ s, n }) => ({
+      from: first.s,
+      fromN: first.n,
+      to: s,
+      n,
+      saved: savings(first.s, s, choices),
+    }));
+  });
+}
+
+const stat = (value: string, label: string): HTMLElement =>
+  h("div", { className: "stat" }, h("strong", {}, value), h("span", {}, label));
+
+/** A line of the answer: which buses, and the hours and dollars a year, in words where nothing is saved. */
+function answerRow(
+  title: string,
+  note: string,
+  { hours, dollars: worth }: Pick<Savings, "hours" | "dollars">,
+  className = "",
+): HTMLElement {
+  const lost = hours.high <= 0;
+  const stats =
+    Math.max(Math.abs(hours.low), Math.abs(hours.high)) < 5000
+      ? [stat("No change", "the buses take as long as each other")]
+      : [
+          stat(
+            span(lost ? flipped(hours) : hours, millions, " million"),
+            `rider hours ${lost ? "lost" : "saved"} a year`,
+          ),
+          stat(
+            dollars(lost ? flipped(worth) : worth),
+            `${lost ? "lost" : "saved"} a year, in riders' time`,
+          ),
+        ];
+  return h(
+    "div",
+    { className: `answer ${className}` },
+    h("div", { className: "headline" }, h("h3", {}, title), h("p", {}, note)),
+    ...stats,
+  );
+}
+
+function comparedRow(
+  { from, fromN, to, n, saved }: Compared,
+  choices: Choices,
+): HTMLElement {
+  const size = isArticulated(from.bus) ? "articulated" : "standard";
+  const now = isMixed(from.bus, choices)
+    ? `today's mix of the ${BUSES[from.bus].short} and the Nova LFS Artic`
+    : `today's all being like the ${BUSES[from.bus].short}`;
+  return answerRow(
+    `Every ${size} bus becomes ${/^[aeiou]/i.test(BUSES[to.bus].short) ? "an" : "a"} ${BUSES[to.bus].short}`,
+    `Bus ${fromN} → ${n}, with ${now}`,
+    saved,
+  );
+}
+
 function table(compared: Compared[], choices: Choices): HTMLElement {
-  const all = compared.map((c) => c.saved);
   const row = (
     label: string,
     note: string,
-    value: (s: Savings) => string,
+    value: (s: Savings, c: Compared) => string,
   ): HTMLElement =>
     h(
       "tr",
       {},
       h("th", { scope: "row" }, label, h("small", {}, note)),
-      ...all.map((s) => h("td", {}, value(s))),
+      ...compared.map((c) => h("td", {}, value(c.saved, c))),
     );
   const hours = riderHours(choices.year);
   return h(
@@ -120,13 +148,15 @@ function table(compared: Compared[], choices: Choices): HTMLElement {
           "tr",
           {},
           h("th", { scope: "col" }, "Step"),
-          ...compared.map(({ n }) => h("th", { scope: "col" }, `Bus 1 → ${n}`)),
+          ...compared.map(({ fromN, n }) =>
+            h("th", { scope: "col" }, `Bus ${fromN} → ${n}`),
+          ),
         ),
       ),
       h(
         "tbody",
         {},
-        row("Bus 1's time per rider", "at stops, to get on and off", (s) =>
+        row("Today's time per rider", "at stops, to get on and off", (s) =>
           span(s.before, fixed(2), " s"),
         ),
         row("New bus's time per rider", "the same trip", (s) =>
@@ -144,8 +174,13 @@ function table(compared: Compared[], choices: Choices): HTMLElement {
           span(s.shareOfTime, (x) => fixed(1)(x * 100), "%"),
         ),
         row(
+          "This size's share",
+          "of what replacing every bus would save",
+          (_, { from }) => `${fixed(0)(sizeShare(from.bus, choices) * 100)}%`,
+        ),
+        row(
           "Riders' hours saved a year",
-          `× ${millions(hours)} million hours × ${fixed(0)(standardShare(choices) * 100)}% from standard buses`,
+          `× ${millions(hours)} million hours on all buses × that share`,
           (s) => span(s.hours, millions, " million"),
         ),
         row("Worth a year", `× $${choices.hourValue} an hour`, (s) =>
@@ -167,12 +202,13 @@ function select(options: [string, string][]): HTMLSelectElement {
 
 /**
  * Fills `host` for the buses given to `update`, starting from `initial`;
- * `onChange` runs after the reader changes a choice.
+ * `onChange` runs after the reader changes a choice, and `showBoth` puts both sizes of bus on the page.
  */
 export function savingsSection(
   host: HTMLElement,
   initial: Choices,
   onChange: () => void,
+  showBoth: () => void,
 ): { update: (scenarios: Scenario[]) => void; choices: () => Choices } {
   let choices = initial;
   let shown: Scenario[] = [];
@@ -196,6 +232,10 @@ export function savingsSection(
     ["", "60%, by miles and riders carried"],
     ["fleet", "Report's: 74%, by number of buses"],
   ]);
+  const novas = select([
+    ["", "Two channels at a Nova's front door"],
+    ["narrow", "Report's: one channel at every door"],
+  ]);
   const value = h("input", {
     type: "number",
     min: "0",
@@ -218,7 +258,14 @@ export function savingsSection(
     });
     return button;
   };
-  const answer = h("div", { className: "result" });
+  const answer = h("div", { className: "answers" });
+  const steps = h("div");
+  const working = h(
+    "details",
+    {},
+    h("summary", {}, "How this is worked out"),
+    steps,
+  );
   const controls = h(
     "details",
     {},
@@ -230,6 +277,7 @@ export function savingsSection(
       field("Fares", fares),
       field("20% slowdown", slowdown),
       field("Standard buses' share", split),
+      field("Today's articulated buses", novas),
       field("Value of an hour, $", value),
     ),
     h(
@@ -244,6 +292,7 @@ export function savingsSection(
     { className: "result" },
     h("label", { className: "year" }, "Ridership from", year),
     answer,
+    working,
     controls,
   );
   host.querySelector(".result")?.replaceWith(form);
@@ -256,37 +305,52 @@ export function savingsSection(
     slowdown.disabled = choices.stops !== "report";
     fares.value = choices.bothFares ? "both" : "";
     split.value = choices.byFleet ? "fleet" : "";
+    novas.value = choices.narrowDoors ? "narrow" : "";
     value.value = String(choices.hourValue);
-    const [from, ...rest] = shown;
-    if (from === undefined || rest.length === 0) {
+    const compared = comparisons(shown, choices);
+    working.hidden = compared.length === 0;
+    if (compared.length === 0) {
       answer.replaceChildren(
         h(
           "p",
-          { className: "headline" },
-          "Add a second bus above to see what replacing the first with it would save.",
+          {},
+          "Buses are replaced by others of the same length. Add a second bus as long as one above to see what that would save.",
         ),
       );
       return;
     }
-    // The yearly numbers are for standard buses only, so articulated ones are left out.
-    const standard = (s: Scenario): boolean => BUSES[s.bus].joint === undefined;
-    const compared = rest
-      .map((to, i) => ({ to, n: i + 2, saved: savings(from, to, choices) }))
-      .filter(({ to }) => standard(to));
-    if (!standard(from) || compared.length === 0) {
-      answer.replaceChildren(
-        h(
-          "p",
-          { className: "headline" },
-          "This doesn't cover articulated buses yet. Compare two 40-foot (12 m) buses to see what replacing the first with the second would save.",
+    const rows = compared.map((c) => comparedRow(c, choices));
+    const [a, b] = compared;
+    const sizes = new Set(compared.map((c) => isArticulated(c.from.bus)));
+    // With one replacement for each size, they add up to New York's whole fleet.
+    if (compared.length === 2 && sizes.size === 2 && a && b)
+      rows.push(
+        answerRow(
+          "Both together",
+          "Every local and Select bus in New York",
+          together(a.saved, b.saved, choices),
+          "both",
         ),
       );
-      return;
+    answer.replaceChildren(...rows);
+    if (sizes.size === 1) {
+      const more = h(
+        "button",
+        { type: "button", className: "secondary" },
+        "Show standard and articulated buses",
+      );
+      more.addEventListener("click", showBoth);
+      const other = sizes.has(true) ? "standard" : "articulated";
+      answer.append(
+        h(
+          "div",
+          { className: "more-buses" },
+          h("p", {}, `This doesn't count New York's ${other} buses.`),
+          more,
+        ),
+      );
     }
-    answer.replaceChildren(
-      ...compared.map(({ to, n, saved }) => headline(to, n, saved)),
-      table(compared, choices),
-    );
+    steps.replaceChildren(table(compared, choices));
   }
 
   form.addEventListener("change", () => {
@@ -297,6 +361,7 @@ export function savingsSection(
       slowdown: slowdown.value === "all",
       bothFares: fares.value === "both",
       byFleet: split.value === "fleet",
+      narrowDoors: novas.value === "narrow",
       hourValue:
         value.value !== "" && Number.isInteger(n) && n >= 0 && n <= 9999
           ? n

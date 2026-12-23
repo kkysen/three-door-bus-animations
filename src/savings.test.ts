@@ -9,8 +9,8 @@ import {
   REPORTS,
   reportSeconds,
   riderHours,
-  FLEET_SHARE,
   savings,
+  together,
   withChoices,
 } from "./savings.ts";
 import { type BusKey, dwellOf, type Fare, scenarioOf } from "./sim.ts";
@@ -44,24 +44,14 @@ describe("the report's method", () => {
       scenarioOf("urbino", "split"),
       REPORTS,
     );
-    const articulated = [OFF, TAP].flatMap((fare) => {
-      const a = reportSeconds(3, 1, fare, true);
-      const b = reportSeconds(8, 2, fare, true);
-      return [a.sameStops - b.sameStops, a.separateStops - b.separateStops];
-    });
-    const more = (x: number): number =>
-      ((x * boardingsPerBusHour(2019)) / 3600) *
-      riderHours(2019) *
-      (1 - FLEET_SHARE);
-    // The report's low end is prepaid, same stops; its high end is tap, separate stops.
-    expect((standard.hours.low + more(articulated[0] ?? 0)) / 1e6).toBeCloseTo(
-      5.0,
-      1,
+    const articulated = savings(
+      scenarioOf("xd60", "split"),
+      scenarioOf("urbino18", "split"),
+      REPORTS,
     );
-    expect((standard.hours.high + more(articulated[3] ?? 0)) / 1e6).toBeCloseTo(
-      6.6,
-      1,
-    );
+    const both = together(standard, articulated, REPORTS).hours;
+    expect(both.low / 1e6).toBeCloseTo(5.0, 1);
+    expect(both.high / 1e6).toBeCloseTo(6.6, 1);
   });
 
   test("the federal counts give its 2019 figures", () => {
@@ -106,6 +96,23 @@ describe("our method", () => {
     const back = savings(b, a, OURS);
     expect(there.dollars.low).toBeGreaterThan(0);
     expect(back.dollars.low).toBeCloseTo(-there.dollars.high, 3);
+  });
+});
+
+describe("articulated buses", () => {
+  const xd60 = { ...scenarioOf("xd60", "split"), fare: TAP };
+  const urbino18 = { ...scenarioOf("urbino18", "split"), fare: TAP };
+
+  test("the Novas' wider front door makes today's buses faster, and so the savings smaller", () => {
+    const mixed = savings(xd60, urbino18, OURS);
+    const narrow = savings(xd60, urbino18, { ...OURS, narrowDoors: true });
+    expect(mixed.before.high).toBeLessThan(narrow.before.high);
+    expect(mixed.dollars.low).toBeGreaterThan(0);
+    expect(mixed.dollars.high).toBeLessThan(narrow.dollars.high);
+  });
+
+  test("a bus is only replaced by one of its size", () => {
+    expect(() => savings(xd60, scenarioOf("urbino", "split"), OURS)).toThrow();
   });
 });
 

@@ -1,6 +1,6 @@
-// What replacing New York's standard buses with another of the page's buses would save riders in a year:
+// What replacing New York's standard or articulated buses with another of the page's buses would save riders in a year:
 // seconds saved per rider, times boardings per bus hour, as a share of every hour on the bus,
-// times the hours riders spend on standard buses, times what an hour is worth.
+// times the hours riders spend on buses of that size, times what an hour is worth.
 // The default choices are ours; the others are those of ETA's report "Three Doors Open" (December 17, 2026).
 
 import {
@@ -11,6 +11,7 @@ import {
   BUSIEST_PERCENT,
   type BusKey,
   boardTime,
+  type Door,
   type Fare,
   FRONT_ALIGHT_PERCENT,
   type Scenario,
@@ -120,9 +121,46 @@ export const STANDARD_SHARE = ((): number => {
   return run * (STANDARD.riders / average) ** 2;
 })();
 
-/** The share of all buses' savings that `choices` gives standard buses. */
-export const standardShare = (choices: Choices): number =>
-  choices.byFleet ? FLEET_SHARE : STANDARD_SHARE;
+export const isArticulated = (bus: BusKey): boolean =>
+  BUSES[bus].joint !== undefined;
+
+/** The share of all buses' savings that `choices` gives buses of `bus`'s size: standard, or articulated, the rest. */
+export function sizeShare(bus: BusKey, choices: Choices): number {
+  const standard = choices.byFleet ? FLEET_SHARE : STANDARD_SHARE;
+  return isArticulated(bus) ? 1 - standard : standard;
+}
+
+/** Where riders use the doors of a bus, for the rate at which they do. */
+interface Doorway {
+  doors: Pick<Door, "channels" | "front">[];
+  busiest: (typeof BUSIEST_DOORS)[BusKey];
+}
+
+const doorwayOf = (bus: BusKey): Doorway => ({
+  doors: BUSES[bus].doors,
+  busiest: BUSIEST_DOORS[bus],
+});
+
+/**
+ * New York's other articulated bus, the Nova LFS Artic, which the page doesn't show: a wide front door and two narrow ones.
+ * Nova offers doors 35 or 47 in wide (https://novabus.com/wp-content/uploads/2017/09/2018_LFS_ARTIC_EN_REV.pdf),
+ * and photos of New York's, scaled by the axles' published places (Altoona report PTI-BT-R0803, p. 8),
+ * have doorways, frames included, 50 in wide at the front and 38 to 42 in at the others:
+ * https://commons.wikimedia.org/wiki/File:New_York_City_Transit_NovaBus_LFS_1254_M15_SBS.JPG of 2010's,
+ * and bus 5439 of 2017's.
+ * The busiest doors are the Xcelsior 60's.
+ */
+const NOVA: Doorway = {
+  doors: [
+    { channels: 2, front: true },
+    { channels: 1, front: false },
+    { channels: 1, front: false },
+  ],
+  busiest: BUSIEST_DOORS.xd60,
+};
+
+/** Novas' share of the miles New York's active articulated buses run, in the same inventory as `ARTICULATED`. */
+export const NOVA_SHARE = 0.461;
 
 /**
  * What an hour of a rider's time is worth, dollars: the MTA's $15 in 2000 (https://www.mta.info/document/23156#page=17),
@@ -148,6 +186,8 @@ export interface Choices {
   bothFares: boolean;
   /** Whether standard buses' share of the savings is their share of the fleet, however many riders they carry. */
   byFleet: boolean;
+  /** Whether every articulated bus New York has now takes one rider at a time at each door, Novas too. */
+  narrowDoors: boolean;
   /** Dollars. */
   hourValue: number;
 }
@@ -158,6 +198,7 @@ export const OURS: Choices = {
   slowdown: false,
   bothFares: false,
   byFleet: false,
+  narrowDoors: false,
   hourValue: HOUR_VALUE,
 };
 
@@ -167,6 +208,7 @@ export const REPORTS: Choices = {
   slowdown: true,
   bothFares: true,
   byFleet: true,
+  narrowDoors: true,
   hourValue: HOUR_VALUE,
 };
 
@@ -174,8 +216,17 @@ export const REPORTS: Choices = {
  * Seconds a bus stands at stops for each rider's trip, once on and once off, by the page's own rules:
  * the busiest door's riders off, then on, without rounding riders to whole ones and with nobody standing.
  */
-export function doorSeconds(key: BusKey, fare: Fare, version: Version): number {
-  const { doors } = BUSES[key];
+export const doorSeconds = (
+  key: BusKey,
+  fare: Fare,
+  version: Version,
+): number => secondsAt(doorwayOf(key), fare, version);
+
+function secondsAt(
+  { doors, busiest: { same, split } }: Doorway,
+  fare: Fare,
+  version: Version,
+): number {
   const board = boardTime(fare);
   if (fare.policy === "front") {
     const offFront = FRONT_ALIGHT_PERCENT / 100;
@@ -195,8 +246,7 @@ export function doorSeconds(key: BusKey, fare: Fare, version: Version): number {
   const channels = sum(doors.map((d) => d.channels));
   const percent = BUSIEST_PERCENT[channels];
   if (percent === undefined)
-    throw new Error(`${key}: no busiest channel share for ${channels}`);
-  const { same, split } = BUSIEST_DOORS[key];
+    throw new Error(`no busiest channel share for ${channels} channels`);
   const busiest = version === "split" ? split : { off: same, on: same };
   /** The share of riders going one way who use each channel of door `i`. */
   const perChannel = (i: number, door: number, share: number): number => {
@@ -241,23 +291,39 @@ export function reportSeconds(
   };
 }
 
-/** Seconds for each rider's trip on `s`'s bus in each case `choices` spans, in the same order for every bus. */
-export function tripSeconds(s: Scenario, choices: Choices): number[] {
+/** Seconds for each rider's trip in each case `choices` spans, in the same order for every bus, with `s`'s fares. */
+function tripSeconds(
+  { doors, busiest }: Doorway,
+  s: Scenario,
+  choices: Choices,
+): number[] {
   const fares: Fare[] = choices.bothFares
     ? [{ policy: "offboard" }, { policy: "tap" }]
     : [s.fare];
   return fares.flatMap((fare) => {
     if (choices.stops === "report") {
-      const { doors } = BUSES[s.bus];
       const front = doors.find((d) => d.front)?.channels ?? 1;
       const channels = sum(doors.map((d) => d.channels));
       const r = reportSeconds(channels, front, fare, choices.slowdown);
       return [r.sameStops, r.separateStops];
     }
-    if (choices.stops === "own") return [doorSeconds(s.bus, fare, s.version)];
-    return VERSIONS.map((v) => doorSeconds(s.bus, fare, v));
+    if (choices.stops === "own")
+      return [secondsAt({ doors, busiest }, fare, s.version)];
+    return VERSIONS.map((v) => secondsAt({ doors, busiest }, fare, v));
   });
 }
+
+/** `tripSeconds` on the buses being replaced: all like `s`, or, for the Xcelsior 60, New York's mix of it and the Nova. */
+function oldSeconds(s: Scenario, choices: Choices): number[] {
+  const own = tripSeconds(doorwayOf(s.bus), s, choices);
+  if (!isMixed(s.bus, choices)) return own;
+  const nova = tripSeconds(NOVA, s, choices);
+  return own.map((x, i) => (1 - NOVA_SHARE) * x + NOVA_SHARE * (nova[i] ?? x));
+}
+
+/** Whether `bus`, being replaced, stands for New York's mix of articulated buses. */
+export const isMixed = (bus: BusKey, choices: Choices): boolean =>
+  bus === "xd60" && !choices.narrowDoors;
 
 /** The least and the most something comes to over the cases. */
 export interface Range {
@@ -285,23 +351,26 @@ export interface Savings {
   shareOfTime: Range;
   hours: Range;
   dollars: Range;
+  /** `hours` in each case the choices span, in the same order for every pair of buses. */
+  cases: number[];
 }
 
-/** What replacing every standard bus, all like `from`, with ones like `to` saves in a year. */
+/** What replacing every bus of `from`'s size, all like it, with ones like `to`, of the same size, saves in a year. */
 export function savings(
   from: Scenario,
   to: Scenario,
   choices: Choices,
 ): Savings {
-  const before = tripSeconds(from, choices);
-  const after = tripSeconds(to, choices);
-  const perRider = rangeOf(before.map((b, i) => b - (after[i] ?? b)));
+  if (isArticulated(from.bus) !== isArticulated(to.bus))
+    throw new Error(`${from.bus} and ${to.bus} are different sizes`);
+  const before = oldSeconds(from, choices);
+  const after = tripSeconds(doorwayOf(to.bus), to, choices);
+  const cases = before.map((b, i) => b - (after[i] ?? b));
+  const perRider = rangeOf(cases);
   const perBusHour = times(perRider, boardingsPerBusHour(choices.year));
   const shareOfTime = times(perBusHour, 1 / 3600);
-  const hours = times(
-    shareOfTime,
-    riderHours(choices.year) * standardShare(choices),
-  );
+  const saved = riderHours(choices.year) * sizeShare(from.bus, choices);
+  const hours = times(shareOfTime, saved);
   return {
     before: rangeOf(before),
     after: rangeOf(after),
@@ -310,7 +379,20 @@ export function savings(
     shareOfTime,
     hours,
     dollars: times(hours, choices.hourValue),
+    cases: cases.map(
+      (x) => ((x * boardingsPerBusHour(choices.year)) / 3600) * saved,
+    ),
   };
+}
+
+/** What replacing both sizes of bus saves in a year: riders use both the same way, so each case adds up on its own. */
+export function together(
+  a: Savings,
+  b: Savings,
+  choices: Choices,
+): Pick<Savings, "hours" | "dollars"> {
+  const hours = rangeOf(a.cases.map((x, i) => x + (b.cases[i] ?? 0)));
+  return { hours, dollars: times(hours, choices.hourValue) };
 }
 
 const isStops = (v: string | null): v is Stops =>
@@ -327,6 +409,7 @@ export function parseChoices(search: string): Choices {
     slowdown: params.has("slowdown"),
     bothFares: params.has("bothfares"),
     byFleet: params.has("byfleet"),
+    narrowDoors: params.has("narrowdoors"),
     hourValue: /^\d{1,4}$/.test(value) ? Number(value) : OURS.hourValue,
   };
 }
@@ -345,6 +428,7 @@ export function withChoices(search: string, choices: Choices): string {
   set("slowdown", choices.slowdown ? "" : null);
   set("bothfares", choices.bothFares ? "" : null);
   set("byfleet", choices.byFleet ? "" : null);
+  set("narrowdoors", choices.narrowDoors ? "" : null);
   set("value", changed(choices.hourValue, OURS.hourValue));
   return `?${params}`;
 }

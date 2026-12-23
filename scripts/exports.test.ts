@@ -715,7 +715,7 @@ describe("the bus stop page's buses", () => {
 });
 
 describe("articulated buses", () => {
-  test("they can be picked, share a scale with the other buses, and leave the savings to standard ones", async () => {
+  test("they can be picked, share a scale with the other buses, and have savings of their own", async () => {
     const { page, errors } = await stopPage(
       "?b=xd40.20.20.20.tap.s&b=urbino.20.20.20.tap.s",
     );
@@ -728,7 +728,7 @@ describe("articulated buses", () => {
           );
       const before = await widths();
       expect(new Set(before).size).toBe(1);
-      const headline = page.locator("#savings .headline");
+      const savings = page.locator("#savings .result");
       for (const bus of ["xd60", "urbino18", "urbino18-42"]) {
         await page
           .locator(".bus")
@@ -740,7 +740,7 @@ describe("articulated buses", () => {
         const after = await widths();
         expect(new Set(after).size).toBe(1);
         expect(Number(after[0])).toBeGreaterThan(Number(before[0]) * 1.4);
-        expect(await headline.textContent()).toContain("articulated");
+        expect(await savings.textContent()).toContain("of the same length");
       }
       expect(errors).toEqual([]);
     } finally {
@@ -753,10 +753,10 @@ describe("what the buses would save New York", () => {
   test("it follows the buses and the choices, which the URL keeps", async () => {
     const { page, errors } = await stopPage();
     try {
-      const headline = page.locator("#savings .headline");
+      const headline = page.locator("#savings .answers");
       // By hand: 1.4125 and 1.8375 s a rider, at 51.15 boardings an hour, of 234 million hours, 60% of it from standard buses, at $39.
       expect(await headline.textContent()).toContain(
-        "would save riders 2.8–3.7 million hours a year, worth $110–145 million.",
+        "2.8–3.7 millionrider hours saved a year$110–145 million",
       );
       await page.getByText("Change the assumptions").click();
       await page.getByRole("button", { name: /published report/ }).click();
@@ -767,7 +767,7 @@ describe("what the buses would save New York", () => {
       expect(url.searchParams.getAll("b").length).toBe(2);
 
       const again = await stopPage(url.search);
-      expect(await again.page.locator("#savings .headline").textContent()).toBe(
+      expect(await again.page.locator("#savings .answers").textContent()).toBe(
         report,
       );
       expect(again.errors).toEqual([]);
@@ -780,9 +780,9 @@ describe("what the buses would save New York", () => {
       const bus = (n: number) =>
         page.locator(".bus").nth(n).locator(".setup select").first();
       await bus(0).selectOption("urbino");
-      expect(await headline.textContent()).toContain("would save no time");
+      expect(await headline.textContent()).toContain("No change");
       await bus(1).selectOption("xd40");
-      expect(await headline.textContent()).toContain("would cost riders");
+      expect(await headline.textContent()).toContain("rider hours lost");
       await page.getByRole("button", { name: "Remove" }).first().click();
       expect(await headline.textContent()).toContain("Add a second bus");
       expect(errors).toEqual([]);
@@ -1160,3 +1160,30 @@ describe("the video", () => {
     expect(frames).toBeGreaterThan(10);
   }, 60_000);
 });
+
+test("the comparison buttons swap the buses, keep the riders, and add up both sizes' savings", async () => {
+  const { page, errors } = await stopPage("?b=xd40.40.30.10.off.c");
+  try {
+    const button = (name: string) =>
+      page.locator("#presets").getByRole("button", { name });
+    const buses = (): string[] => new URL(page.url()).searchParams.getAll("b");
+    await button("Articulated").click();
+    expect(buses()).toEqual(["xd60.40.30.10.off.c", "urbino18.40.30.10.off.c"]);
+    expect(await button("Articulated").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    // From one size, the savings offer the other.
+    await page.getByRole("button", { name: "Show standard and" }).click();
+    expect(buses().length).toBe(4);
+    expect(await button("Both").getAttribute("aria-pressed")).toBe("true");
+    // The report's own choices give its published total, $195-255 million.
+    await page.getByText("Change the assumptions").click();
+    await page.getByRole("button", { name: /published report/ }).click();
+    expect(await page.locator("#savings .answer.both").textContent()).toContain(
+      "$195–255 million",
+    );
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);

@@ -9,7 +9,7 @@ import {
   planHeight,
   planLength,
 } from "./scene.ts";
-import { parseChoices, withChoices } from "./savings.ts";
+import { isArticulated, parseChoices, withChoices } from "./savings.ts";
 import { savingsSection } from "./savings-section.ts";
 import {
   clampRiders,
@@ -31,6 +31,7 @@ import {
   DOOR_OPEN,
   ease,
   endOf,
+  type BusKey,
   type Fare,
   FARE_METHODS,
   LEAD,
@@ -80,6 +81,7 @@ interface Item {
 
 const busesHost = need(document, "#buses", HTMLElement);
 const barsHost = need(document, ".bars", HTMLElement);
+const verdict = need(document, "#verdict", HTMLElement);
 
 // Runs already simulated, by their scenario and the moment they run to, so a redraw only simulates what changed.
 const cache = new Map<string, Run>();
@@ -99,6 +101,30 @@ let nextUid = 0;
 // The bus pulls in over `PULL_IN` s, slowing evenly to a stop from `APPROACH` m out, then its doors open over `DOOR_OPEN` s,
 // all before the clock starts: `t` is the page's time, and the stop's is `t - LEAD`.
 const APPROACH = 12;
+
+/** Which bus leaves first and by how much, in a sentence for each length of bus that has two; empty for one bus. */
+function verdictOf(scenarios: Scenario[], dwells: number[]): string {
+  // As the clocks show them, so the difference is the one the reader would work out.
+  const buses = scenarios.map(({ bus }, i) => ({
+    bus,
+    name: `${BUSES[bus].short} (bus ${i + 1})`,
+    at: Number((dwells[i] ?? 0).toFixed(1)),
+  }));
+  const sizes = [false, true]
+    .map((long) => buses.filter(({ bus }) => isArticulated(bus) === long))
+    .filter((group) => group.length > 1);
+  return (sizes.length > 0 ? sizes : [buses])
+    .filter((group) => group.length > 1)
+    .map((group) => {
+      const [first, ...rest] = [...group].sort((a, b) => a.at - b.at);
+      const last = rest.at(-1);
+      if (first === undefined || last === undefined) return "";
+      if (first.at === last.at)
+        return `The ${first.name} and ${last.name} leave at the same time.`;
+      return `The ${first.name} leaves ${(last.at - first.at).toFixed(1)} s before the ${last.name}.`;
+    })
+    .join(" ");
+}
 
 let END = 0;
 let longest = 0;
@@ -120,7 +146,7 @@ function addBus(scenario: Scenario): Item {
     summary,
     stage,
   );
-  const barLabel = h("span");
+  const barLabel = h("span", { className: "bar-label" });
   const total = h("div", { className: "total" });
   const fill = h("div", { className: "fill" });
   const out = h("output", {}, "0.0 s");
@@ -464,7 +490,41 @@ const saved = savingsSection(
   need(document, "#savings", HTMLElement),
   parseChoices(location.search),
   () => writeUrl(),
+  () => {
+    showBuses(PRESETS.both ?? []);
+    need(document, "#savings", HTMLElement).scrollIntoView();
+  },
 );
+
+/** The buses each button above the animation compares: New York's, then the one with more doors. */
+const PRESETS: Record<string, BusKey[]> = {
+  standard: ["xd40", "urbino"],
+  articulated: ["xd60", "urbino18"],
+  both: ["xd40", "urbino", "xd60", "urbino18"],
+};
+const presets = [
+  ...document.querySelectorAll<HTMLButtonElement>("#presets button"),
+];
+
+/** Shows `buses` in place of the page's, with the first bus's riders, fares, and crowding. */
+function showBuses(buses: BusKey[]): void {
+  const first = items[0]?.scenario;
+  if (first === undefined) return;
+  for (const { section, bar } of items.splice(0)) {
+    section.remove();
+    bar.remove();
+  }
+  for (const bus of buses)
+    addBus(
+      clampRiders({ ...first, bus, doors: BUSES[bus].doorSets[0]?.id ?? "" }),
+    );
+  changed();
+}
+
+for (const button of presets)
+  button.addEventListener("click", () =>
+    showBuses(PRESETS[button.value] ?? []),
+  );
 
 /** Puts the buses and the savings' choices into the URL. */
 function writeUrl(): void {
@@ -487,6 +547,9 @@ function changed(fromUrl = false): void {
   if (!fromUrl) writeUrl();
   saved.update(items.map((i) => i.scenario));
   for (const item of items) item.sync();
+  const buses = items.map((i) => i.scenario.bus).join();
+  for (const b of presets)
+    b.setAttribute("aria-pressed", String(PRESETS[b.value]?.join() === buses));
   restart();
 }
 
@@ -530,11 +593,19 @@ function drawAll(): void {
     item.num.textContent = String(n + 1);
     item.title.textContent = bus.name;
     item.detail.textContent = `· ${bus.detail}`;
-    item.barLabel.textContent = `${n + 1} · ${bus.doors.length} doors`;
+    item.barLabel.replaceChildren(
+      h("span", { className: "num" }, String(n + 1)),
+      h("span", {}, bus.short),
+      h("small", {}, `${bus.doors.length} doors`),
+    );
   });
   const dwells = items.map((i) => i.run?.dwell ?? 0);
   longest = Math.max(...dwells);
   const fastest = Math.min(...dwells);
+  verdict.textContent = verdictOf(
+    items.map((i) => i.scenario),
+    dwells,
+  );
   for (const item of items)
     item.bar.classList.toggle(
       "fastest",
