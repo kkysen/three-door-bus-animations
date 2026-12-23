@@ -15,6 +15,8 @@ make all of these, so they cannot drift apart:
   on one time slider, its settings in its URL;
   `bun run build` writes it, its script and the shared style `pages/common.css` inlined, to `dist/index.html`,
   served at `/`.
+  On a phone, the time slider and bars stay at the top of the screen, each bus's controls fold behind a button,
+  and held sideways, the buses are side by side.
 - `pages/door-channels/index.html`: the door channels animation on its own page, with the same `embed` flag and height message,
   written to `dist/door-channels/index.html`, served at `/door-channels/`.
   The main page links to it from a button by its title and wherever it mentions door channels.

@@ -13,7 +13,13 @@
     />
     <!-- common.css -->
     <style>
-      .controls {
+      .show {
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+      }
+      .buttons,
+      .extras {
         display: flex;
         flex-wrap: wrap;
         gap: 12px;
@@ -53,9 +59,14 @@
       }
       /* The time slider with each bus's time under it, read as one control:
          the slider's thumb is big enough to drag by touch, on a thin track. */
-      .timeline {
+      .deck {
         display: grid;
-        gap: 4px;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 8px 16px;
+        align-items: center;
+      }
+      .deck .bars {
+        grid-column: 1 / -1;
       }
       .scrub {
         display: flex;
@@ -81,7 +92,7 @@
         display: grid;
         gap: 12px;
       }
-      .player .legend {
+      .extras .legend {
         margin-left: auto;
       }
       .verdict {
@@ -342,6 +353,11 @@
         color: var(--muted);
         cursor: default;
       }
+      /* Only a phone folds a bus's controls away, behind this button. */
+      .bus .settings,
+      .bus h2 .short {
+        display: none;
+      }
       /* Locked, each bus's settings show in words, not as controls. */
       .summary,
       .lock .setup,
@@ -361,13 +377,6 @@
       .plan {
         overflow-x: auto;
       }
-      /* On a phone, the bus plans run to the edges of the screen, so they draw as large as they can. */
-      @media (max-width: 600px) {
-        .bus .plan {
-          margin-left: calc(-1 * max(16px, env(safe-area-inset-left, 0px)));
-          margin-right: calc(-1 * max(16px, env(safe-area-inset-right, 0px)));
-        }
-      }
       /* A bus plan's own labels, set 15 units of its 675 across, draw under 11 px on a screen under 500 px wide,
      so there they are set 20 units: about 11.6 px on a 390 px phone. */
       @media (max-width: 500px) {
@@ -383,11 +392,6 @@
       @media (max-width: 600px) {
         h1 {
           font-size: 1.4rem;
-        }
-        /* Each bus's clock on its own line under its name, so the two clocks line up however long the names. */
-        .bus header {
-          display: grid;
-          gap: 2px;
         }
       }
       .bars {
@@ -409,15 +413,6 @@
         margin-left: 6px;
         color: var(--muted);
         font-size: 0.85rem;
-      }
-      @media (max-width: 600px) {
-        .bar {
-          grid-template-columns: 1fr 3.5rem;
-          gap: 2px 12px;
-        }
-        .bar-label {
-          grid-column: 1 / -1;
-        }
       }
       .bar .track {
         position: relative;
@@ -756,6 +751,164 @@
         padding: 0;
         list-style: none;
       }
+      /* On a phone, held either way, the deck stays at the top of the screen while the buses scroll under it,
+         and each bus is only its name and drawing, so two buses and their times are in view together. */
+      @media (max-width: 600px),
+        (orientation: landscape) and (max-height: 500px) {
+        /* Or opening a bus's controls would scroll past them, to keep what is under them where it was. */
+        html {
+          overflow-anchor: none;
+        }
+        /* Scrolled to, as by the Tab key, a control stops under the deck, not behind it. */
+        .bus :is(button, select, input) {
+          scroll-margin-top: 9rem;
+        }
+        main {
+          padding-top: 16px;
+          gap: 12px;
+        }
+        .page-head {
+          gap: 8px 24px;
+        }
+        .lede {
+          line-height: 1.35;
+        }
+        .show {
+          gap: 12px;
+        }
+        /* The deck stays put on its own, so the rest of the player goes under the buses. */
+        .player {
+          display: contents;
+        }
+        .deck {
+          position: sticky;
+          top: 0;
+          z-index: 1;
+          gap: 4px 12px;
+          margin-left: calc(-1 * max(16px, env(safe-area-inset-left, 0px)));
+          margin-right: calc(-1 * max(16px, env(safe-area-inset-right, 0px)));
+          padding: 6px max(16px, env(safe-area-inset-right, 0px)) 8px
+            max(16px, env(safe-area-inset-left, 0px));
+          background: var(--bg);
+          border-block: 1px solid var(--rule);
+          box-shadow: 0 4px 8px -4px rgb(0 5 22 / 0.2);
+        }
+        .deck .buttons {
+          gap: 8px;
+        }
+        .buses {
+          order: 1;
+          gap: 12px;
+        }
+        .verdict {
+          order: 2;
+          padding: 0;
+          border: 0;
+        }
+        /* The key to the riders' colors goes right above the buses. */
+        .extras {
+          display: contents;
+        }
+        .extras .legend {
+          order: 1;
+          margin-left: 0;
+        }
+        .extras .speed {
+          order: 3;
+          flex: none;
+          width: 12rem;
+        }
+        .more {
+          order: 4;
+        }
+        /* With many buses, their bars scroll within the deck rather than cover the screen. */
+        .bars {
+          gap: 2px;
+          max-height: 30vh;
+          overflow-y: auto;
+        }
+        .bar {
+          grid-template-columns: 9.5rem minmax(0, 1fr) 3rem;
+          gap: 8px;
+          font-size: 0.85rem;
+        }
+        .bar .track {
+          height: 10px;
+        }
+        .bus {
+          grid-template-columns: minmax(0, 1fr);
+          padding: 8px 12px 0;
+          gap: 6px;
+          overflow: hidden;
+        }
+        .bus header {
+          flex-wrap: nowrap;
+          align-items: center;
+        }
+        /* One line, so side by side the drawings line up. */
+        .bus h2 {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          font-size: 0.95rem;
+        }
+        .bus h2 .detail {
+          font-size: 0.8rem;
+        }
+        .bus h2 .full {
+          display: none;
+        }
+        .bus h2 .short {
+          display: inline;
+        }
+        /* The deck shows the time, always in view. */
+        html:not(.lock) .bus .clock {
+          display: none;
+        }
+        .bus .settings {
+          display: block;
+          padding: 4px 12px;
+          font-size: 0.85rem;
+        }
+        .lock .bus .settings {
+          display: none;
+        }
+        .stage {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .setup {
+          display: none;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          padding-bottom: 12px;
+        }
+        .bus.open .setup {
+          display: grid;
+        }
+        /* The controls open above the drawing, next to the button that opened them. */
+        .bus.open .plan {
+          order: 1;
+        }
+        .bus .plan {
+          margin-inline: -12px;
+        }
+      }
+      /* Held sideways, the buses are side by side, each under half of a deck one row tall. */
+      @media (orientation: landscape) and (max-height: 500px) {
+        .deck {
+          grid-template-columns: auto minmax(0, 2fr) minmax(0, 3fr);
+        }
+        .deck .bars {
+          grid-column: auto;
+        }
+        .buses:has(> :nth-child(2)) {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          align-items: start;
+        }
+        .bus .plan text.plan-label {
+          font-size: 20px;
+        }
+      }
       .tbd {
         background: #fff2cc;
         color: #6b4b00;
@@ -788,76 +941,80 @@
         <button type="button" value="both">Both</button>
       </div>
 
-      <section class="player card" aria-label="Playback">
-        <div class="controls">
-          <button
-            id="pause"
-            type="button"
-            class="icon"
-            aria-label="Pause"
-            title="Pause"
-            data-playing="true"
-          >
-            <svg class="play" viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M5.5 3.5l11 6.5-11 6.5z" />
-            </svg>
-            <svg class="pause" viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M4.5 3.5h4v13h-4zM11.5 3.5h4v13h-4z" />
-            </svg>
-          </button>
-          <button
-            id="play"
-            type="button"
-            class="secondary icon"
-            aria-label="Replay"
-            title="Replay"
-          >
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path
-                d="M10 3.5a7.5 7.5 0 1 1-7.5 7.5h2.5a5 5 0 1 0 5-5v2.75l-4.5-4 4.5-4z"
+      <!-- The playback and the buses, wrapped so the deck can stay in view on a phone until the last bus scrolls by. -->
+      <div class="show">
+        <section class="player card" aria-label="Playback">
+          <div class="deck">
+            <div class="buttons">
+              <button
+                id="pause"
+                type="button"
+                class="icon"
+                aria-label="Pause"
+                title="Pause"
+                data-playing="true"
+              >
+                <svg class="play" viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M5.5 3.5l11 6.5-11 6.5z" />
+                </svg>
+                <svg class="pause" viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M4.5 3.5h4v13h-4zM11.5 3.5h4v13h-4z" />
+                </svg>
+              </button>
+              <button
+                id="play"
+                type="button"
+                class="secondary icon"
+                aria-label="Replay"
+                title="Replay"
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path
+                    d="M10 3.5a7.5 7.5 0 1 1-7.5 7.5h2.5a5 5 0 1 0 5-5v2.75l-4.5-4 4.5-4z"
+                  />
+                </svg>
+              </button>
+            </div>
+            <div class="scrub">
+              <input
+                id="scrub"
+                type="range"
+                min="0"
+                max="60"
+                step="0.05"
+                value="0"
+                aria-label="Time at the stop"
               />
-            </svg>
-          </button>
-          <div class="scrub speed">
-            <label for="speed">Speed</label>
-            <input
-              id="speed"
-              type="range"
-              min="1"
-              max="10"
-              step="1"
-              value="3"
-            />
-            <output id="speed-out" for="speed">3×</output>
+              <output id="scrub-out" for="scrub">0.0 s</output>
+            </div>
+            <div class="bars" aria-label="Time at the stop"></div>
           </div>
-          <div class="legend">
-            <span><i style="background: var(--alight)"></i>Getting off</span
-            ><span><i style="background: var(--board)"></i>Getting on</span
-            ><span><i style="background: var(--muted)"></i>Staying on</span>
+          <p class="verdict" id="verdict"></p>
+          <div class="extras">
+            <div class="scrub speed">
+              <label for="speed">Speed</label>
+              <input
+                id="speed"
+                type="range"
+                min="1"
+                max="10"
+                step="1"
+                value="3"
+              />
+              <output id="speed-out" for="speed">3×</output>
+            </div>
+            <div class="legend">
+              <span><i style="background: var(--alight)"></i>Getting off</span
+              ><span><i style="background: var(--board)"></i>Getting on</span
+              ><span><i style="background: var(--muted)"></i>Staying on</span>
+            </div>
           </div>
-        </div>
+        </section>
 
-        <div class="timeline">
-          <div class="scrub">
-            <input
-              id="scrub"
-              type="range"
-              min="0"
-              max="60"
-              step="0.05"
-              value="0"
-              aria-label="Time at the stop"
-            />
-            <output id="scrub-out" for="scrub">0.0 s</output>
-          </div>
-          <div class="bars" aria-label="Time at the stop"></div>
+        <div class="buses" id="buses"></div>
+        <div class="more">
+          <button id="add" type="button" class="secondary">Add a bus</button>
         </div>
-        <p class="verdict" id="verdict"></p>
-      </section>
-
-      <div class="buses" id="buses"></div>
-      <div class="more">
-        <button id="add" type="button" class="secondary">Add a bus</button>
       </div>
 
       <section class="savings card page-only" id="savings">

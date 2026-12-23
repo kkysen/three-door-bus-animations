@@ -431,6 +431,71 @@ describe("the bus stop page's buses", () => {
     }
   }, 30_000);
 
+  // Phones as a browser's own bars leave them.
+  for (const { name, width, height } of [
+    { name: "upright", width: 390, height: 664 },
+    { name: "sideways", width: 844, height: 340 },
+  ])
+    test(`on a phone held ${name}, both buses and their times are in view together`, async () => {
+      const { page, errors } = await tab();
+      try {
+        await page.setViewportSize({ width, height });
+        await page.goto(pathToFileURL(PAGE).href, { waitUntil: "load" });
+        /** Where each of `selector` is on the screen. */
+        const boxes = (selector: string) =>
+          page.locator(selector).evaluateAll((all) =>
+            all.map((e) => {
+              const { left, right, top, bottom } = e.getBoundingClientRect();
+              return { left, right, top, bottom };
+            }),
+          );
+        await page
+          .locator(".show")
+          .evaluate((e) => e.scrollIntoView({ block: "start" }));
+        const [first, second] = await boxes(".bus .plan");
+        const [deck] = await boxes(".deck");
+        if (!first || !second || !deck) throw new Error("no buses or deck");
+        expect(first.top).toBeGreaterThanOrEqual(deck.bottom);
+        expect(second.bottom).toBeLessThanOrEqual(height);
+        if (name === "sideways") {
+          expect(second.top).toBe(first.top);
+          expect(second.left).toBeGreaterThanOrEqual(first.right);
+        } else expect(second.top).toBeGreaterThanOrEqual(first.bottom);
+
+        // Scrolled to the second bus, the times are still at the top of the screen.
+        await page
+          .locator(".bus")
+          .nth(1)
+          .evaluate((e) => e.scrollIntoView({ block: "start" }));
+        await page.waitForTimeout(200);
+        expect((await boxes(".deck"))[0]?.top).toBe(0);
+
+        // The controls are folded away until asked for, and work as on a desktop.
+        const bus = page.locator(".bus").nth(0);
+        const riders = bus.getByLabel("On", { exact: true });
+        expect(await riders.isVisible()).toBe(false);
+        await bus.getByRole("button", { name: "Settings" }).click();
+        await page.waitForTimeout(200);
+        // Opening them leaves the button, and so the controls under it, in view.
+        const [button] = await boxes(".bus:first-child .settings");
+        const [bar] = await boxes(".deck");
+        expect(button?.top).toBeGreaterThanOrEqual(bar?.bottom ?? Infinity);
+        await riders.fill("10");
+        await riders.blur();
+        expect(new URL(page.url()).searchParams.getAll("b")[0]).toMatch(
+          /^xd40\.20\.20\.10\./,
+        );
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - innerWidth,
+          ),
+        ).toBeLessThanOrEqual(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+
   test("paused, it stays paused through a setting change and a replay", async () => {
     // With motion, so the stop plays by itself on load, as it does for most readers.
     const { page, errors } = await tab();

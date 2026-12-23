@@ -65,6 +65,8 @@ interface Item {
   /** The bus's settings in words, shown in place of its controls when they are locked. */
   summary: HTMLElement;
   title: HTMLElement;
+  /** The bus's shorter name, shown in the title's place on a phone. */
+  short: HTMLElement;
   detail: HTMLElement;
   clock: HTMLElement;
   plan: HTMLElement;
@@ -134,15 +136,35 @@ let ticks: { tick: HTMLElement; at: number }[] = [];
 function addBus(scenario: Scenario): Item {
   const num = h("span", { className: "num" });
   const summary = h("p", { className: "summary" });
-  const title = h("span");
+  const title = h("span", { className: "full" });
+  const short = h("span", { className: "short" });
   const detail = h("span", { className: "detail" });
   const clock = h("span", { className: "clock" }, "0.0 s");
   const plan = h("div", { className: "plan" });
   const stage = h("div", { className: "stage" }, plan);
+  // Shown only on a phone, where the controls are folded away until asked for.
+  const settings = h(
+    "button",
+    { type: "button", className: "secondary settings" },
+    "Settings",
+  );
+  settings.setAttribute("aria-expanded", "false");
+  settings.addEventListener("click", () =>
+    settings.setAttribute(
+      "aria-expanded",
+      String(section.classList.toggle("open")),
+    ),
+  );
   const section = h(
     "section",
     { className: "bus" },
-    h("header", {}, h("h2", {}, num, title, " ", detail), clock),
+    h(
+      "header",
+      {},
+      h("h2", {}, num, title, short, " ", detail),
+      clock,
+      settings,
+    ),
     summary,
     stage,
   );
@@ -170,6 +192,7 @@ function addBus(scenario: Scenario): Item {
     num,
     summary,
     title,
+    short,
     detail,
     clock,
     plan,
@@ -592,6 +615,7 @@ function drawAll(): void {
     const bus = BUSES[item.scenario.bus];
     item.num.textContent = String(n + 1);
     item.title.textContent = bus.name;
+    item.short.textContent = bus.short;
     item.detail.textContent = `· ${bus.detail}`;
     item.barLabel.replaceChildren(
       h("span", { className: "num" }, String(n + 1)),
