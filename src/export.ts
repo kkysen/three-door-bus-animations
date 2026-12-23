@@ -2,7 +2,6 @@
 // (`scripts/svg.ts`) and the bus stop page's download share.
 
 import {
-  BUS_VIEW,
   type BusScene,
   type BusState,
   busScene,
@@ -13,9 +12,10 @@ import {
   el,
   FONT,
   leafTransform,
-  m,
   PLAN_LABEL,
   planHeight,
+  planLength,
+  planView,
   type RiderState,
   serialize,
 } from "./scene.ts";
@@ -216,9 +216,8 @@ export function busesSvg(
   arrival: (t: number) => Arrival,
   speed: number,
 ): string {
-  const height = planHeight(runs);
-  const W = BUS_VIEW.width;
-  const rowH = TITLE_ROW + m(height);
+  const { width: W, height } = planView(runs);
+  const rowH = TITLE_ROW + height;
   const total = runs.length * (rowH + GAP) - GAP;
   const label = `${runs.length} bus${runs.length === 1 ? "" : "es"} at the same stop`;
   const svg = root(W, total, label);
@@ -249,7 +248,8 @@ export function busesSvg(
       run,
       `${run.bus.name}: riders leaving and boarding at a stop`,
       run.scenario.bus,
-      height,
+      planHeight(runs),
+      planLength(runs),
     );
     animateBusPlan(
       scene,

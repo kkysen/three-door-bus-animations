@@ -74,6 +74,9 @@ export interface Seat extends Point {
   side: boolean; // facing the aisle rather than forward
 }
 
+/** How far along the bus from a rear door's channels nobody getting off starts standing in the aisle, m: a body's width. */
+const DOOR_CLEAR = 0.48;
+
 /** The heading of a rider seated in `seat`: forward, or across the aisle in a side-facing one. */
 export const seatHeading = (seat: Seat, aisle: number): number =>
   seat.side ? (Math.sign(aisle - seat.y) * Math.PI) / 2 : Math.PI;
@@ -101,8 +104,10 @@ export interface Bus {
   detail: string;
   length: number;
   width: number;
-  frontAxle: number;
-  rearAxle: number;
+  /** Where its axles are, m from the front. */
+  axles: number[];
+  /** Where an articulated bus bends, the ends of its bellows, m from the front. */
+  joint?: { x0: number; x1: number };
   /** The doors as the first of `doorSets` builds them. */
   doors: Door[];
   /** The door configurations the bus comes in, the first its default. */
@@ -115,10 +120,12 @@ export interface Bus {
   poles: string;
   /** Standing places, from the bus's source. */
   standing: number;
+  /** The most riders who can get on at one stop, if fewer than the bus holds: more wouldn't find room near their door. */
+  mostBoarding?: number;
   seed: number;
 }
 
-export type BusKey = "xd40" | "urbino";
+export type BusKey = "xd40" | "urbino" | "xd60" | "urbino18" | "urbino18-42";
 
 /**
  * Which channels riders crowd, by the TCQSM's Exhibit 6-49 (4th ed., p. 6-78),
@@ -152,6 +159,33 @@ const URBINO_DOORS: Door[] = [
   { x: 10.344, w: 1.23, type: "plug", leaves: 2, channels: 2, front: false },
 ];
 
+// Solaris's 2024 sheet for the Urbino 18 electric gives four doors at least 1,200 mm wide, "2-2-2-2",
+// "Door type 1st - IG (Inward Gliding) / 2nd - 4th PS (Plug Sliding)"
+// (https://www.solarisbus.com/public/assets/content/pojazdy/2024/Solaris_Urbiono_18_electric_omnibusspiegel.pdf).
+// Door centers and the bellows are measured from that sheet's curb-side elevation, whose axles match its data within 50 mm.
+const URBINO18: Omit<Bus, "name" | "detail" | "seats" | "standing" | "seed"> = {
+  length: 18.0,
+  width: URBINO_W,
+  axles: [2.7, 2.7 + 5.9, 2.7 + 5.9 + 6.0],
+  joint: { x0: 9.6, x1: 11.2 },
+  doors: [
+    { x: 1.21, w: 1.2, type: "inward", leaves: 2, channels: 2, front: true },
+    { x: 6.97, w: 1.2, type: "plug", leaves: 2, channels: 2, front: false },
+    { x: 12.97, w: 1.2, type: "plug", leaves: 2, channels: 2, front: false },
+    { x: 16.33, w: 1.2, type: "plug", leaves: 2, channels: 2, front: false },
+  ],
+  doorSets: [
+    {
+      id: "plug",
+      label: "Plug behind the front",
+      types: ["inward", "plug", "plug", "plug"],
+    },
+  ],
+  zones: [],
+  steps: [],
+  poles: "#98a2b5",
+};
+
 export const BUSES: Record<BusKey, Bus> = {
   // Altoona test of a New York XD40 (bus 1211): 86.0 in front overhang, 283.25 in wheelbase,
   // 120.75 in rear overhang (40 ft 10 in in all), 101.75 in wide, doors 33.7 in and 31.4 in.
@@ -166,8 +200,7 @@ export const BUSES: Record<BusKey, Bus> = {
     detail: "2 doors, 2 channels",
     length: 12.446,
     width: XD40_W,
-    frontAxle: 2.184,
-    rearAxle: 2.184 + 7.195,
+    axles: [2.184, 2.184 + 7.195],
     // Clear widths from the Altoona report's vehicle data, "33.7 x 77.6" and "31.4 x 75.8" in.
     // Front: "Vapor Slide Glide", two leaves that swing and slide into the bus.
     // Rear: a Vapor swing door ("Vapor Air Open Spring"), two leaves swinging outward.
@@ -240,8 +273,7 @@ export const BUSES: Record<BusKey, Bus> = {
     detail: "3 doors, 6 channels",
     length: 12.0,
     width: URBINO_W,
-    frontAxle: 2.7,
-    rearAxle: 2.7 + 5.9,
+    axles: [2.7, 2.7 + 5.9],
     doors: URBINO_DOORS,
     doorSets: [
       {
@@ -277,10 +309,139 @@ export const BUSES: Record<BusKey, Bus> = {
     standing: 56,
     seed: 11,
   },
+  // Altoona test of an XD60 in New York's livery (PTI-BT-R1302, pp. 5-7): 60 ft 9 in long, 102 in wide,
+  // 86.5 in front overhang, 229 and 293 in wheelbases, 120.5 in rear overhang,
+  // doors 34.0 in ("Vapor Slide Glide") and twice 31.0 in ("Vapor Air Open Spring"), as the XD40's front and rear.
+  // It gives no door centers. The front one is the XD40's, whose front overhang is within half an inch;
+  // the others and the bellows are measured from photos of New York's 4754 and 4712, scaled by the axles, to about 0.1 m
+  // (https://commons.wikimedia.org/wiki/File:MTA_New_Flyer_XD60_4754.jpg and
+  // https://commons.wikimedia.org/wiki/File:NFI_Excelsior_articulated_bus_-_in_MTA_NYC_Transit_Livery_GK_11_4_2023.jpg).
+  xd60: {
+    name: "New Flyer Xcelsior 60 ft",
+    detail: "3 doors, 3 channels",
+    length: 18.517,
+    width: 2.591,
+    axles: [2.197, 2.197 + 5.817, 2.197 + 5.817 + 7.442],
+    joint: { x0: 9.04, x1: 10.64 },
+    doors: [
+      {
+        x: 0.79,
+        w: 0.864,
+        type: "inward",
+        leaves: 2,
+        channels: 1,
+        front: true,
+      },
+      {
+        x: 5.91,
+        w: 0.787,
+        type: "outward",
+        leaves: 2,
+        channels: 1,
+        front: false,
+      },
+      {
+        x: 13.45,
+        w: 0.787,
+        type: "outward",
+        leaves: 2,
+        channels: 1,
+        front: false,
+      },
+    ],
+    doorSets: [
+      {
+        id: "ny",
+        label: "New York",
+        types: ["inward", "outward", "outward"],
+      },
+      {
+        id: "glide",
+        label: "All slide-glide",
+        types: ["inward", "inward", "inward"],
+      },
+    ],
+    // Altoona counts 49 seats besides the driver's, 8 of them folding, in 2 wheelchair positions, and 73 standing.
+    // No source shows where they are, so these places are ours, after the XD40's.
+    seats: [
+      ...pairs([4.0, 4.75, 7.0, 7.75, 8.5], [0.32, 0.77]),
+      ...pairs([4.75, 7.0, 7.75, 8.5], [2.591 - 0.77, 2.591 - 0.32]),
+      ...pairs([11.3, 12.05, 14.6, 15.4, 16.2], [0.32, 0.77]),
+      ...pairs([11.3, 14.6, 15.4, 16.2], [2.591 - 0.77, 2.591 - 0.32]),
+      ...[0.32, 0.77, 2.591 / 2, 2.591 - 0.77, 2.591 - 0.32].map((y) => ({
+        x: 17.87,
+        y,
+        side: false,
+      })),
+      ...[1.69, 2.115, 2.54, 2.965].flatMap((x) => [
+        { x, y: 0.27, side: true },
+        { x, y: 2.591 - 0.27, side: true },
+      ]),
+    ],
+    zones: [
+      { x0: 1.47, x1: 3.19, street: true },
+      { x0: 1.47, x1: 3.19, street: false },
+    ],
+    steps: [],
+    poles: "#f0c419",
+    standing: 73,
+    // With 96, the 45% at the front door don't fit between it and the second one.
+    mostBoarding: 90,
+    seed: 13,
+  },
+  // The two Urbino 18 electrics Solaris showed in 2023, with different motors and batteries.
+  // Its sheets give the seats and riders; where the seats are is ours, after the Urbino 12's,
+  // Busworld: 48+1 seats, up to 145 riders. We stop at 109, the most who fit here with the aisle still passable:
+  // with more, so many stand on its center line that riders can't get by them to a door.
+  // (https://www.solarisbus.com/public/assets/Biuro_prasowe/2023_10_06_BUSWORLD/Technical_details_Solaris_Urbino_18_electric.pdf).
+  urbino18: {
+    ...URBINO18,
+    name: "Solaris Urbino 18 electric (2023), 49 seats",
+    detail: "4 doors, 8 channels",
+    seats: [
+      ...pairs(
+        [2.55, 3.25, 3.95, 4.65, 5.35, 8.1, 8.8, 11.7, 14.0, 14.7, 15.4],
+        [0.32, 0.77, URBINO_W - 0.77, URBINO_W - 0.32],
+      ),
+      ...pairs(
+        [17.55],
+        [0.32, 0.77, URBINO_W / 2, URBINO_W - 0.77, URBINO_W - 0.32],
+      ),
+    ],
+    standing: 109 - 49,
+    // With 109, two of the 41 at the front door wouldn't fit between it and the second one.
+    mostBoarding: 104,
+    seed: 17,
+  },
+  // Elekbu: 40+2 seats, 105 riders, so 63 standing by subtraction
+  // (https://www.solarisbus.com/public/assets/Biuro_prasowe/2023_03_27_Elekbu2023/Technical_details_Solaris_Urbino_18_electric.pdf).
+  "urbino18-42": {
+    ...URBINO18,
+    name: "Solaris Urbino 18 electric (2023), 42 seats",
+    detail: "4 doors, 8 channels",
+    seats: [
+      ...pairs(
+        [2.55, 3.25, 3.95, 4.65, 5.35, 8.1, 8.8, 11.7],
+        [0.32, 0.77, URBINO_W - 0.77, URBINO_W - 0.32],
+      ),
+      ...pairs([14.0, 14.7, 15.4], [URBINO_W - 0.77, URBINO_W - 0.32]),
+      ...pairs([17.55], [0.32, 0.77, URBINO_W - 0.77, URBINO_W - 0.32]),
+    ],
+    standing: 105 - 42,
+    seed: 19,
+  },
 };
 
-/** The longer bus's length, m: every plan is drawn as wide as it needs. */
-export const LONGEST = Math.max(...Object.values(BUSES).map((b) => b.length));
+/**
+ * The length, m, of the longest bus of `bus`'s kind, articulated or not:
+ * a plan is as wide as the longest of its buses' kinds needs, so standard buses alone are drawn as large as they can be.
+ */
+export const longestLike = (bus: Bus): number =>
+  Math.max(
+    ...Object.values(BUSES)
+      .filter((b) => (b.joint === undefined) === (bus.joint === undefined))
+      .map((b) => b.length),
+  );
 
 /**
  * How riders pay on boarding with the `front` policy: every boarding row of the TCQSM's Exhibit 6-4
@@ -480,6 +641,10 @@ export function capacityOf(bus: BusKey): number {
   return seatsOf(bus) + standingSpots(BUSES[bus]).length;
 }
 
+/** How many riders can get on `bus` at one stop. */
+export const mostBoarding = (bus: BusKey): number =>
+  BUSES[bus].mostBoarding ?? capacityOf(bus);
+
 /**
  * Seconds added per rider to every channel's boarding and alighting times when riders stand.
  * The TCQSM's Exhibit 6-4 note (4th ed., p. 6-10) says to "Add 0.5 s/p when (a) bus passenger loads exceed 140% of a seated load",
@@ -501,6 +666,10 @@ function checkRiders(s: Scenario): void {
   if (s.onBoard < s.alighting)
     throw new Error(
       `${s.bus}: ${s.onBoard} riders on board, fewer than the ${s.alighting} getting off`,
+    );
+  if (s.boarding > mostBoarding(s.bus))
+    throw new Error(
+      `${s.bus}: ${s.boarding} riders getting on, over the most who can at one stop, ${mostBoarding(s.bus)}`,
     );
   const capacity = capacityOf(s.bus);
   const after = s.onBoard - s.alighting + s.boarding;
@@ -555,6 +724,8 @@ export const BUSIEST_PERCENT: Record<number, { off: number; on: number }> = {
   3: { off: 45, on: 45 },
   4: { off: 35, on: 35 },
   6: { off: 25, on: 25 },
+  // Not in the exhibit, which ends at 6 channels: ours, 1.5 times an even share, as with 6.
+  8: { off: 18.75, on: 18.75 },
 };
 
 /**
@@ -571,6 +742,10 @@ export const BUSIEST_DOORS: Record<
 > = {
   xd40: { same: 1, split: { off: 1, on: 0 } },
   urbino: { same: 1, split: { off: 1, on: 0 } },
+  // Ours, after the Urbino 12: the second door, and in `split` the front door on.
+  xd60: { same: 1, split: { off: 1, on: 0 } },
+  urbino18: { same: 1, split: { off: 1, on: 0 } },
+  "urbino18-42": { same: 1, split: { off: 1, on: 0 } },
 };
 
 /**
@@ -582,7 +757,7 @@ export const BUSIEST_DOORS: Record<
  * The busiest door gets the busiest channel's share for each of its channels,
  * and the other doors split the rest evenly (our rule): 50% at the middle door and 25% at each other with Urbino's 6 channels,
  * 75% and 25% with Xcelsior's 2.
- * Only buses with 2, 3, 4, or 6 channels in all, the exhibit's cases, have a load; others throw.
+ * Only buses with 2, 3, 4, or 6 channels in all, the exhibit's cases, or 8, our extension, have a load; others throw.
  *
  * Which door is busiest (`BUSIEST_DOORS`):
  * - 2 doors (Xcelsior): the rear door both ways in `conservative`;
@@ -752,7 +927,7 @@ function serviceOf(s: Scenario): {
     const p = BUSIEST_PERCENT[channels];
     if (p === undefined)
       throw new Error(
-        `${s.bus}: ${channels} channels, but only 2, 3, 4, and 6 are in the TCQSM's Exhibit 6-49`,
+        `${s.bus}: ${channels} channels, but there are shares for only 2, 3, 4, 6, and 8`,
       );
     // Exhibit 6-49 is per channel, so the busiest door has the busiest channel's share in each of its channels,
     // and the rest is shared evenly by the other doors.
@@ -984,7 +1159,15 @@ export function setupOf(scenario: Scenario): Setup {
   // Riders getting off who stand start in the aisle 0.55 m apart, as long as they fit there and no rider who stays stands;
   // otherwise everyone standing as the bus arrives takes a standing spot, so none stand in each other.
   const aisleStarts: Point[] = [];
-  for (let x = 2.2; x < L - 0.8; x += 0.55) aisleStarts.push({ x, y: aisle });
+  // Nobody starts where riders going out by a door behind the front one would walk into them.
+  const nearDoor = (x: number): boolean =>
+    bus.doors.some(
+      (d) =>
+        !d.front &&
+        Math.abs(x - d.x) < (d.channels === 1 ? 0 : 0.3) + DOOR_CLEAR,
+    );
+  for (let x = 2.2; x < L - 0.8; x += 0.55)
+    if (!nearDoor(x)) aisleStarts.push({ x, y: aisle });
   const aisleLeft = shuffle(aisleStarts, rand);
   const ordered = standingSpots(bus);
   const spots = shuffle(ordered, rand);
@@ -1115,7 +1298,7 @@ export function setupOf(scenario: Scenario): Setup {
     return {
       lo:
         prev === undefined
-          ? L - LONGEST - SIGN_AHEAD + SIGN_CLEAR
+          ? L - longestLike(bus) - SIGN_AHEAD + SIGN_CLEAR
           : (prev.x + d.x) / 2 + QUEUE_GAP / 2,
       hi:
         next === undefined

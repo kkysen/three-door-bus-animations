@@ -43,6 +43,14 @@ const TURNAROUND = 0.65;
 const MEET = 0.355;
 /** Least time between two doors' riders stepping onto the aisle line from rows that meet, s. */
 const CUT_APART = 0.7;
+/** How many more or fewer riders than its TCQSM share a door of an articulated bus may let off, where no other plan keeps two doors' riders apart. */
+const MOST_MOVED = 2;
+/** What a rider using another door costs, over any number moved before the first frame. */
+const MOVED = 1000;
+/** The most riders getting off who stand on the line of an articulated bus, beyond those with no other place, to keep to their own doors. */
+const MOST_LINED = 4;
+/** Least time between a door's exits, s, where it lets off more than its share: the most a row needs, by 5.4. */
+const LEAST_EVERY = 0.65;
 /** Time to step off the aisle line, s. */
 const OFF_LINE = 0.45;
 /** Two places in a row, on the same side, are this close along the bus, m, as in `setupOf`. */
@@ -508,6 +516,301 @@ export function planned(
     put(to, mover);
   }
 
+  // ---- Each door's own stretch of the aisle, on articulated buses (5.3) ----
+  const ownStretch = bus.joint !== undefined;
+  /**
+   * Where region `r` may be cut in two: the door before it uses rows up to `x`, and the next door those from `x + MEET`.
+   * Each stretch has its door's lanes in it, and is `MEET` clear of the other door's.
+   */
+  const cutsIn = (r: number): number[] => {
+    const lo = laneFor(r, 1);
+    const hi = r + 1 < nd ? laneFor(r + 1, -1) - MEET : Infinity;
+    const rows = stacks.filter((q) => q.region === r).map((q) => q.x);
+    const cuts = [lo, ...rows, hi].filter((x) => x >= lo && x <= hi);
+    return [...new Set(cuts.filter(Number.isFinite))].sort((a, b) => a - b);
+  };
+  /** Whether a row at `x` in region `r`, cut at `cut`, is the door before's (1), the next door's (-1), or neither's (0). */
+  const sideOf = (r: number, cut: number, x: number): -1 | 0 | 1 =>
+    x <= cut || r + 1 === nd ? 1 : x >= cut + MEET - EPS ? -1 : 0;
+  /** How many riders can stop on the line in a door's stretch, a body's width clear of the next door's. */
+  const stopsBy = (r: number, cut: number, side: -1 | 1): number => {
+    if (side < 0 && r + 1 === nd) return 0;
+    const end =
+      side > 0
+        ? r + 1 === nd
+          ? benchFront
+          : cut + MEET - BODY_WIDTH
+        : cut + BODY_WIDTH;
+    const at = laneFor(side > 0 ? r : r + 1, side);
+    let n = 0;
+    while (
+      side * (end - (at + side * GAP * (n + 1))) >= 0 &&
+      lineStays.every(
+        (x) => Math.abs(x - at - side * GAP * (n + 1)) >= BODY_WIDTH,
+      )
+    )
+      n++;
+    return n;
+  };
+  /** Where each region is cut between two doors' riders getting off. */
+  const offCuts: number[] = [];
+  if (ownStretch) spreadOut();
+  /** Stages riders getting off so each door's are all in its own stretch, moving as few as it can. */
+  function spreadOut(): void {
+    /** One key for three small counts. */
+    const keyOf = (a: number, b: number, c: number): number =>
+      (a * 1000 + b) * 1000 + c;
+    interface Split {
+      cost: number;
+      cut: number;
+      /** Riders on the line, of the door before and of the next one. */
+      onLine: [number, number];
+    }
+    const offIn = (p: Place): boolean => {
+      const i = holder.get(p);
+      return i !== undefined && !stays(i);
+    };
+    const total = offCount.reduce((a, b) => a + b, 0);
+    const staying = [...holder.values()].filter(stays).length;
+    /** Riders getting off who have to be on the line, as every place beside it is taken. */
+    const least = Math.max(0, total + staying - places.length);
+    // The front door's boarders have only the first region, so riders who stay can't hold more of it than leaves them room.
+    const lastCut = cutsIn(0).at(-1) as number;
+    const beyond = places.filter(
+      (p) => p.region === 0 && sideOf(0, lastCut, p.x) < 1,
+    ).length;
+    /** The least of the front door's own places that riders getting off have to leave, with `lined` of them on the line. */
+    const neededWith = (lined: number): number =>
+      frontOnly
+        ? 0
+        : Math.min(
+            places.filter((p) => p.region === 0).length - beyond,
+            (onCount[0] as number) - 1 - stopsBy(0, lastCut, 1),
+          ) -
+          (places.length - staying - (total - lined));
+    /** The best cut of a region for `fore` riders of the door before it, `aft` of the next, and `lines` of them on the line. */
+    const splits = doors.map((_, r) => {
+      const cuts = cutsIn(r).map((cut) => {
+        const room: [number, number] = [0, 0];
+        const here: [number, number] = [0, 0];
+        for (const p of places) {
+          const side = p.region === r ? sideOf(r, cut, p.x) : 0;
+          if (side === 0) continue;
+          const k = side > 0 ? 0 : 1;
+          room[k]++;
+          if (offIn(p)) here[k]++;
+        }
+        const stops = [stopsBy(r, cut, 1), stopsBy(r, cut, -1)] as const;
+        return { cut, room, here, stops };
+      });
+      const known = new Map<number, Split | undefined>();
+      return (fore: number, aft: number, lines: number): Split | undefined => {
+        const key = keyOf(fore, aft, lines);
+        if (known.has(key)) return known.get(key);
+        let best: Split | undefined;
+        for (const { cut, room, here, stops } of cuts)
+          for (let a = 0; a <= Math.min(lines, fore, stops[0]); a++) {
+            const b = lines - a;
+            if (b > Math.min(aft, stops[1])) continue;
+            if (fore - a > room[0] || aft - b > room[1]) continue;
+            const cost =
+              Math.abs(fore - a - here[0]) + Math.abs(aft - b - here[1]);
+            if (best === undefined || cost < best.cost)
+              best = { cost, cut, onLine: [a, b] };
+          }
+        known.set(key, best);
+        return best;
+      };
+    });
+    // Door by door: how many of its riders come from each side, how many it lets off, and how many of all so far are on the line.
+    interface State {
+      cost: number;
+      /** Riders of the next door in the region before it. */
+      aft: number;
+      /** How many riders the doors so far let off beyond their shares. */
+      over: number;
+      lines: number;
+      /** The split up to the door before, and this door's part of it. */
+      before: State | null;
+      count: number;
+      split: Split | null;
+      fore: number;
+    }
+    /** The cheapest split with `lined` riders on the line. */
+    const splitWith = (lined: number): State | undefined => {
+      const needed = neededWith(lined);
+      let states: State[] = [
+        {
+          cost: 0,
+          aft: 0,
+          over: 0,
+          lines: 0,
+          before: null,
+          count: 0,
+          split: null,
+          fore: 0,
+        },
+      ];
+      doors.forEach((_, d) => {
+        const share = offCount[d] as number;
+        const next = d + 1 < nd ? (offCount[d + 1] as number) + MOST_MOVED : 0;
+        const best = new Map<number, State>();
+        for (const s of states)
+          for (let extra = -MOST_MOVED; extra <= MOST_MOVED; extra++) {
+            const n = share + extra;
+            const fore = n - s.aft;
+            const over = s.over + extra;
+            if (fore < 0 || n < 0 || n > 0 !== share > 0) continue;
+            if (d + 1 === nd && over !== 0) continue;
+            if (extra > 0 && (lastOff[d] as number) < n * LEAST_EVERY) continue;
+            for (let aft = 0; aft <= next; aft++)
+              for (let l = 0; l <= lined - s.lines; l++) {
+                if (d + 1 === nd && s.lines + l !== lined) continue;
+                const split = splits[d]?.(fore, aft, l);
+                if (split === undefined) continue;
+                const lacking =
+                  d === 0
+                    ? Math.max(
+                        0,
+                        needed -
+                          (fore - split.onLine[0]) -
+                          // At worst, the next door's riders are in the places past the front door's.
+                          Math.max(0, aft - split.onLine[1] - beyond),
+                      )
+                    : 0;
+                const cost =
+                  s.cost + 1e5 * lacking + MOVED * Math.abs(extra) + split.cost;
+                const key = keyOf(aft, over + 100, s.lines + l);
+                if (cost >= (best.get(key)?.cost ?? Infinity)) continue;
+                best.set(key, {
+                  cost,
+                  aft,
+                  over,
+                  lines: s.lines + l,
+                  before: s,
+                  count: n,
+                  split,
+                  fore,
+                });
+              }
+          }
+        states = [...best.values()];
+      });
+      return states.sort((a, b) => a.cost - b.cost)[0];
+    };
+    let plan = splitWith(least);
+    // A few more on the line, if that keeps riders at their own doors.
+    for (
+      let lined = least + 1;
+      lined <= Math.min(total, least + MOST_LINED) &&
+      (plan?.cost ?? Infinity) >= MOVED;
+      lined++
+    ) {
+      const other = splitWith(lined);
+      if (other !== undefined && other.cost < (plan?.cost ?? Infinity))
+        plan = other;
+    }
+    if (plan === undefined)
+      throw new Error("no split of the riders getting off keeps doors apart");
+    const counts: number[] = [];
+    const cuts: Split[] = [];
+    const arms: [number, number][] = [];
+    for (let s: State | null = plan; s !== null; s = s.before) {
+      if (s.split === null) break;
+      counts.unshift(s.count);
+      cuts.unshift(s.split);
+      arms.unshift([s.fore, s.aft]);
+    }
+    offCuts.push(...cuts.map((c) => c.cut));
+
+    counts.forEach((n, d) => {
+      const share = offCount[d] as number;
+      // The same time at the door, shared by more or fewer riders.
+      if (n > 0) offEvery[d] = ((offEvery[d] as number) * share) / n;
+      offCount[d] = n;
+    });
+
+    // Riders outside their stretch, or beyond its number, leave their places, and those who stay fill in behind them.
+    const loose = new Map<number, number>();
+    for (const [i, x] of line)
+      if (!stays(i)) {
+        loose.set(i, x);
+        line.delete(i);
+      }
+    const stretches = cuts.flatMap(({ cut, onLine }, r) =>
+      ([1, -1] as const).map((side, k) => ({
+        r,
+        side,
+        lines: onLine[k] as number,
+        n: (arms[r]?.[k] as number) - (onLine[k] as number),
+        places: places.filter(
+          (p) => p.region === r && sideOf(r, cut, p.x) === side,
+        ),
+      })),
+    );
+    const kept = new Set<number>();
+    for (const s of stretches)
+      s.places
+        .filter(offIn)
+        .sort((a, b) => s.side * (a.x - b.x))
+        .slice(0, s.n)
+        .forEach((p) => kept.add(holder.get(p) as number));
+    for (const [p, i] of holder)
+      if (!stays(i) && !kept.has(i)) {
+        loose.set(i, p.x);
+        holder.delete(p);
+      }
+    /** Takes the loose rider nearest `x`. */
+    const nearest = (x: number): number => {
+      const [i] = [...loose].sort(
+        (a, b) => Math.abs(a[1] - x) - Math.abs(b[1] - x) || a[0] - b[0],
+      )[0] as [number, number];
+      loose.delete(i);
+      return i;
+    };
+    const unseated: { i: number; x: number }[] = [];
+    for (const s of stretches) {
+      for (let n = s.places.filter(offIn).length; n < s.n; n++) {
+        // The place free, or else held by someone who stays, that the nearest loose rider is closest to.
+        const [p] = s.places
+          .filter((q) => !offIn(q))
+          .map(
+            (q) =>
+              [
+                q,
+                (holder.has(q) ? 100 : 0) +
+                  Math.min(
+                    ...[...loose.values()].map((x) => Math.abs(x - q.x)),
+                  ),
+              ] as const,
+          )
+          .sort((a, b) => a[1] - b[1])[0] as readonly [Place, number];
+        const other = holder.get(p);
+        if (other !== undefined) unseated.push({ i: other, x: p.x });
+        holder.set(p, nearest(p.x));
+      }
+      const at = laneFor(
+        s.side > 0 ? s.r : s.r + 1 < nd ? s.r + 1 : s.r,
+        s.side,
+      );
+      for (let k = 1; k <= s.lines; k++) {
+        const x = at + s.side * GAP * k;
+        line.set(nearest(x), x);
+      }
+    }
+    for (const { i, x } of unseated) {
+      const p = places
+        .filter((q) => !holder.has(q))
+        .sort(
+          (a, b) =>
+            Number(wouldFace(a)) - Number(wouldFace(b)) ||
+            Math.abs(a.x - x) - Math.abs(b.x - x),
+        )[0] as Place;
+      holder.set(p, i);
+    }
+    stacks.forEach(sortStack);
+  }
+
   // Riders getting off go to doors in order along the bus (5.3).
   const offs = riders.map((r, i) => i).filter((i) => riders[i]?.kind === "off");
   const placeOf = new Map<number, Place>();
@@ -691,6 +994,147 @@ export function planned(
       );
     }
 
+  /** On articulated buses, where each region is cut between the two doors' boarders. */
+  const boardCuts: number[] = [];
+  if (ownStretch && !frontOnly) {
+    interface Cut {
+      cut: number;
+      /** Boarders without a place, who stop in the well or on the line. */
+      short: number;
+      /** Those of them, of the door before and of the next, with no room there either. */
+      over: [number, number];
+      uneven: number;
+    }
+    const OVER = 1e6;
+    const costOf = (c: Cut): number =>
+      OVER * (c.over[0] + c.over[1]) + 100 * c.short;
+    /** A cut's empty places and stops on the line, for the door before and the next. */
+    interface Room {
+      cut: number;
+      places: [number, number];
+      stops: [number, number];
+    }
+    /** The cut of a region leaving the fewest boarders without room, then without a place. */
+    const cutFor = (room: Room[], fore: number, aft: number): Cut => {
+      let best: Cut | undefined;
+      let least = Infinity;
+      for (const { cut, places, stops } of room) {
+        const a = places[0] - fore;
+        const b = places[1] - aft;
+        const c: Cut = {
+          cut,
+          short: Math.max(0, -a) + Math.max(0, -b),
+          over: [
+            Math.max(0, -a - 1 - stops[0]),
+            Math.max(0, -b - 1 - stops[1]),
+          ],
+          uneven: Math.abs(a - b),
+        };
+        const cost = costOf(c);
+        if (
+          best === undefined ||
+          cost < least ||
+          (cost === least && c.uneven < best.uneven)
+        ) {
+          best = c;
+          least = cost;
+        }
+      }
+      return best as Cut;
+    };
+    interface State {
+      cost: number;
+      /** Boarders the next door sends toward the front. */
+      aft: number;
+      left: number[];
+      cuts: Cut[];
+    }
+    const split = (): State => {
+      let states: State[] = [{ cost: 0, aft: 0, left: [0], cuts: [] }];
+      doors.forEach((_, r) => {
+        const empty = emptyIn(r);
+        const room = cutsIn(r).map((cut): Room => {
+          const sides = empty.map((p) => sideOf(r, cut, p.x));
+          return {
+            cut,
+            places: [
+              sides.filter((q) => q > 0).length,
+              sides.filter((q) => q < 0).length,
+            ],
+            stops: [stopsBy(r, cut, 1), stopsBy(r, cut, -1)],
+          };
+        });
+        const best = new Map<number, State>();
+        for (const s of states) {
+          const fore = (onCount[r] as number) - s.aft;
+          for (let aft = 0; aft <= (onCount[r + 1] ?? 0); aft++) {
+            const cut = cutFor(room, fore, aft);
+            const cost =
+              s.cost +
+              costOf(cut) +
+              (r + 1 < nd ? Math.abs(aft - (leftOn[r + 1] as number)) : 0);
+            if (cost >= (best.get(aft)?.cost ?? Infinity)) continue;
+            best.set(aft, {
+              cost,
+              aft,
+              left: r + 1 < nd ? [...s.left, aft] : s.left,
+              cuts: [...s.cuts, cut],
+            });
+          }
+        }
+        states = [...best.values()];
+      });
+      return states.sort((a, b) => a.cost - b.cost)[0] as State;
+    };
+    /** Moves someone who stays out of a stretch short of room, to a free place or trading with a rider getting off. */
+    const makeRoom = (cuts: Cut[]): boolean => {
+      const r = cuts.findIndex((c) => c.over[0] + c.over[1] > 0);
+      const { cut, over } = cuts[r] as Cut;
+      const side = over[0] > 0 ? 1 : -1;
+      const inside = (p: Place): boolean =>
+        p.region === r && sideOf(r, cut, p.x) === side;
+      /** Places in no door's stretch, whose use costs no boarder room. */
+      const between = (p: Place): boolean =>
+        sideOf(p.region, (cuts[p.region] as Cut).cut, p.x) === 0;
+      const offSide = (p: Place): string =>
+        `${p.region}/${sideOf(p.region, offCuts[p.region] as number, p.x)}`;
+      let best: { from: Place; to: Place; cost: number } | undefined;
+      for (const from of places) {
+        if (!stays(holder.get(from)) || !inside(from)) continue;
+        for (const to of places) {
+          if (inside(to) || stays(holder.get(to))) continue;
+          if (holder.has(to) && offSide(to) !== offSide(from)) continue;
+          const cost =
+            (between(to) ? 0 : 1000) +
+            (holder.has(to) ? 100 : 0) +
+            Math.abs(to.x - from.x);
+          if (best === undefined || cost < best.cost) best = { from, to, cost };
+        }
+      }
+      if (best === undefined) return false;
+      const { from, to } = best;
+      const mover = holder.get(from) as number;
+      const other = holder.get(to);
+      put(from, other);
+      put(to, mover);
+      sortStack(from.stack);
+      sortStack(to.stack);
+      placeOf.clear();
+      for (const [p, i] of holder) placeOf.set(i, p);
+      return true;
+    };
+    let plan = split();
+    // Each move takes one person who stays out of a stretch, so there are at most as many as there are of them.
+    for (let n = 0; plan.cost >= OVER && n < riders.length; n++) {
+      if (!makeRoom(plan.cuts)) break;
+      plan = split();
+    }
+    if (plan.cost >= OVER)
+      throw new Error("no split of the riders getting on keeps doors apart");
+    plan.left.forEach((n, d) => (leftOn[d] = n));
+    boardCuts.push(...plan.cuts.map((c) => c.cut));
+  }
+
   interface Target {
     spot: Spot;
     /** 0 for a place beside the line, 1 for the second inner place of its row, 2 on the line, 3 in the well. */
@@ -796,6 +1240,23 @@ export function planned(
     for (let r = 0; r < nd; r++) {
       const fore = (onCount[r] as number) - (leftOn[r] as number);
       const aft = r + 1 < nd ? (leftOn[r + 1] as number) : 0;
+      const cut = boardCuts[r];
+      if (cut !== undefined) {
+        // Each door's boarders have places in its own stretch only.
+        for (const [side, d, n] of [
+          [1, r, fore],
+          [-1, r + 1, aft],
+        ] as const) {
+          if (d === nd) continue;
+          const mine = choose(
+            emptyIn(r).filter((p) => sideOf(r, cut, p.x) === side),
+            [{ n, far: (p) => Math.abs(p.x - laneFor(d, side)) }],
+          );
+          for (const p of mine) taken.add(p);
+          asTargets(d, side, mine, n - mine.length);
+        }
+        continue;
+      }
       const chosen = choose(emptyIn(r), [
         { n: fore, far: (p) => Math.abs(p.x - laneFor(r, 1)) },
         { n: aft, far: (p) => Math.abs(p.x - laneFor(r + 1, -1)) },
@@ -1271,8 +1732,11 @@ export function planned(
     };
     let pick: Target | undefined;
     let until = Infinity;
+    const placesLeft = list.some((t) => !t.used && t.tier < 2);
     for (const t of list) {
       if (t.used || (t.tier === 3 && after > 0)) continue;
+      // Nobody stops in the way while there is a place left past them (5.10).
+      if (ownStretch && t.tier >= 2 && placesLeft) continue;
       const c = clearAt(t);
       if (c === Infinity) continue;
       if (

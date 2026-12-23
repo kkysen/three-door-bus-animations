@@ -9,7 +9,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { POOL } from "../src/channels.ts";
 import {
-  BUS_VIEW,
+  planView,
   busScene,
   busState,
   COLORS,
@@ -201,8 +201,7 @@ export async function busStopSvg(
     dur: end / SPEED + PAUSE,
   };
 
-  const W = BUS_VIEW.width;
-  const H = BUS_VIEW.height;
+  const { width: W, height: H } = planView(runs);
   const TITLE = layout.titleRow;
   const GAP = layout.gap;
   const barRow = layout.barRow;

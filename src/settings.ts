@@ -4,6 +4,7 @@ import {
   BUSES,
   type BusKey,
   capacityOf,
+  mostBoarding,
   FARE_METHODS,
   type Fare,
   type FareMethod,
@@ -39,13 +40,16 @@ function within(v: number, max: number): number {
 
 /**
  * `s` with its riders kept to what `simulate` takes: on board at most the bus's capacity,
- * getting off at most those on board, and getting on at most the places left.
+ * getting off at most those on board, and getting on at most the places left, or as many as the bus lets on at one stop.
  */
 export function clampRiders(s: Scenario): Scenario {
   const capacity = capacityOf(s.bus);
   const onBoard = within(s.onBoard, capacity);
   const alighting = within(s.alighting, onBoard);
-  const boarding = within(s.boarding, capacity - onBoard + alighting);
+  const boarding = within(
+    s.boarding,
+    Math.min(capacity - onBoard + alighting, mostBoarding(s.bus)),
+  );
   return { ...s, onBoard, alighting, boarding };
 }
 

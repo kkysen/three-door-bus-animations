@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { BODY, overlaps } from "./body.ts";
-import { BUS_VIEW, busScene, PX } from "./scene.ts";
+import { busScene, planView, PX } from "./scene.ts";
 import {
   alightTime,
   capacityOf,
@@ -50,7 +50,9 @@ import {
   WALK,
 } from "./sim.ts";
 
-const KEYS: BusKey[] = ["xd40", "urbino"];
+/** The buses the page opens with, whose numbers below are worked by hand. */
+type Opening = "xd40" | "urbino";
+const KEYS: Opening[] = ["xd40", "urbino"];
 const CASES = KEYS.flatMap((key) =>
   VERSIONS.map((version) => ({ key, version })),
 );
@@ -91,7 +93,7 @@ const BUSIEST: Record<number, { off: number; on: number }> = {
  *   the 1st boarder starts at 5 s and overlaps the 5th rider off (both 20%); the 2nd starts at 7.1 s, still overlapping it (8.0 s now);
  *   the other 8 start at 8.0 s and after, 16.2 s in all. The middle door (10 off, 5 on) ends at 8.75 + 3 * 1.75 = 14 s.
  */
-const DWELL: Record<BusKey, Record<Version, number>> = {
+const DWELL: Record<Opening, Record<Version, number>> = {
   xd40: { conservative: 47.25, split: 40.25 },
   urbino: { conservative: 17.5, split: 16.2 },
 };
@@ -188,7 +190,7 @@ const URBINO_SPLIT: ChannelLoad[][] = [
     { off: 2, on: 3 },
   ],
 ];
-const TABLES: Record<BusKey, Record<Version, ChannelLoad[][]>> = {
+const TABLES: Record<Opening, Record<Version, ChannelLoad[][]>> = {
   xd40: {
     conservative: [[{ off: 5, on: 8 }], [{ off: 15, on: 12 }]],
     split: [[{ off: 5, on: 12 }], [{ off: 15, on: 8 }]],
@@ -671,9 +673,10 @@ describe("where riders end up", () => {
       const r = run(key, version);
       // The drawing shows the bus's length from `BEHIND` behind its rear, mirrored, its top `OY` (0.25 m) above the bus.
       const back = r.bus.length + BEHIND;
-      const front = back - BUS_VIEW.width / PX;
+      const view = planView([r]);
+      const front = back - view.width / PX;
       const top = -0.25;
-      const bottom = BUS_VIEW.height / PX - 0.25;
+      const bottom = view.height / PX - 0.25;
       for (const tr of r.tracks) {
         for (let i = 0; i < tr.x.length; i++) {
           if ((tr.opacity[i] as number) <= 0) continue;
@@ -1426,4 +1429,17 @@ describe("riders at rest", () => {
     },
     60_000,
   );
+});
+
+test("articulated buses wait as long as their busiest door, by hand", () => {
+  const dwell = (bus: BusKey, version: Version): number =>
+    dwellOf(scenarioOf(bus, version));
+  // 45% of 20 is 9 riders each way at the second door, then 9 on at the front after 6 off there.
+  expect(dwell("xd60", "conservative")).toBeCloseTo(9 * 1.75 + 9 * 1.75, 6);
+  expect(dwell("xd60", "split")).toBeCloseTo(6 * 2.5 + 9 * 1.75, 6);
+  // 2 channels at 18.75% of 20 are 8 riders, 4 in each; the front door lets 4 off.
+  for (const bus of ["urbino18", "urbino18-42"] as const) {
+    expect(dwell(bus, "conservative")).toBeCloseTo(4 * 1.75 + 4 * 1.75, 6);
+    expect(dwell(bus, "split")).toBeCloseTo(2 * 2.5 + 4 * 1.75, 6);
+  }
 });

@@ -86,7 +86,15 @@ function headline(to: Scenario, n: number, s: Savings): HTMLElement {
   );
 }
 
-function table(all: Savings[], choices: Choices): HTMLElement {
+/** Bus `n` on the page, and what replacing bus 1 with it saves. */
+interface Compared {
+  to: Scenario;
+  n: number;
+  saved: Savings;
+}
+
+function table(compared: Compared[], choices: Choices): HTMLElement {
+  const all = compared.map((c) => c.saved);
   const row = (
     label: string,
     note: string,
@@ -112,7 +120,7 @@ function table(all: Savings[], choices: Choices): HTMLElement {
           "tr",
           {},
           h("th", { scope: "col" }, "Step"),
-          ...all.map((_, i) => h("th", { scope: "col" }, `Bus 1 → ${i + 2}`)),
+          ...compared.map(({ n }) => h("th", { scope: "col" }, `Bus 1 → ${n}`)),
         ),
       ),
       h(
@@ -260,10 +268,24 @@ export function savingsSection(
       );
       return;
     }
-    const all = rest.map((to) => savings(from, to, choices));
+    // The yearly numbers are for standard buses only, so articulated ones are left out.
+    const standard = (s: Scenario): boolean => BUSES[s.bus].joint === undefined;
+    const compared = rest
+      .map((to, i) => ({ to, n: i + 2, saved: savings(from, to, choices) }))
+      .filter(({ to }) => standard(to));
+    if (!standard(from) || compared.length === 0) {
+      answer.replaceChildren(
+        h(
+          "p",
+          { className: "headline" },
+          "This doesn't cover articulated buses yet. Compare two 40-foot (12 m) buses to see what replacing the first with the second would save.",
+        ),
+      );
+      return;
+    }
     answer.replaceChildren(
-      ...rest.map((to, i) => headline(to, i + 2, all[i] as Savings)),
-      table(all, choices),
+      ...compared.map(({ to, n, saved }) => headline(to, n, saved)),
+      table(compared, choices),
     );
   }
 

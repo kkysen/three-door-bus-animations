@@ -23,7 +23,7 @@ import {
   type RiderKind,
   doorsShutAt,
   driveAt,
-  LONGEST,
+  longestLike,
   poseAt,
   QUEUE_FRONT,
   QUEUE_ROW,
@@ -136,9 +136,16 @@ export function person(parent: El, kind: RiderKind, id: string): El {
 // The bus's offset in the drawing, m: just clear of the wheels above, and `BEHIND` behind the rear.
 const OX = BEHIND;
 const OY = 0.25;
-// The bus stop sign stands at the curb, just ahead of where the longer bus's front stops.
-const SIGN_X = OX + LONGEST + SIGN_AHEAD;
-const VIEW_W = SIGN_X + 0.4;
+/** Where the bus stop sign stands at the curb, m, in a plan for buses up to `length` m long: just ahead of its front. */
+const signX = (length: number): number => OX + length + SIGN_AHEAD;
+/** A plan's width, m, for buses up to `length` m long. */
+const viewWidth = (length: number): number => signX(length) + 0.4;
+/**
+ * The bus length, m, that plans of `runs` drawn together make room for,
+ * so they share a scale: articulated buses' only when there is one.
+ */
+export const planLength = (runs: Run[]): number =>
+  Math.max(...runs.map((r) => longestLike(r.bus)));
 // Below the bus, the sidewalk is as deep as the deepest crowd waiting to board,
 // but never less than four rows behind the wider bus, as at the default stop, so a small crowd keeps the drawing's size;
 // beneath the deepest rider's shoulders, room for the scale bar and its numbers.
@@ -158,9 +165,11 @@ export function planHeight(runs: Run[]): number {
   );
   return OY + Math.max(MIN_DEPTH, ...backs) + RIDER_REACH + SCALE_ROOM;
 }
-const VIEW_H = planHeight([]);
-/** A bus plan's size, in SVG units, at the default stop's height. */
-export const BUS_VIEW = { width: m(VIEW_W), height: m(VIEW_H) };
+/** The size, in SVG units, of a plan of `runs` drawn together. */
+export const planView = (runs: Run[]): { width: number; height: number } => ({
+  width: m(viewWidth(planLength(runs))),
+  height: m(planHeight(runs)),
+});
 /** The class of a bus plan's own labels, the sidewalk's, the stop's, and the scale bar's, to size them apart from the rest. */
 export const PLAN_LABEL = "plan-label";
 
@@ -176,14 +185,17 @@ export interface BusScene {
 
 /**
  * Draws `run`, its elements' ids starting with `prefix`, so a page can draw the same bus more than once,
- * `height` m tall: at least `planHeight([run])`.
+ * `height` m tall, at least `planHeight([run])`, and for buses up to `length` m long, at least `planLength([run])`.
  */
 export function busScene(
   run: Run,
   label: string,
   prefix: string = run.scenario.bus,
   height: number = planHeight([run]),
+  length: number = planLength([run]),
 ): BusScene {
+  const VIEW_W = viewWidth(length);
+  const SIGN_X = signX(length);
   const bus: Bus = run.bus;
   const key = prefix;
   const W = bus.width;
@@ -346,7 +358,7 @@ export function busScene(
   // The bus itself, moved as one when it pulls away.
   const g = el("g", { id: `${key}-bus` }, world);
   // Wheels, under the body.
-  for (const ax of [bus.frontAxle, bus.rearAxle]) {
+  for (const ax of bus.axles) {
     for (const y of [-0.08, W - 0.22]) {
       el(
         "rect",
@@ -387,8 +399,9 @@ export function busScene(
     },
     g,
   );
+  if (bus.joint !== undefined) drawJoint(g, bus.joint, W);
   // Wheel wells.
-  for (const ax of [bus.frontAxle, bus.rearAxle]) {
+  for (const ax of bus.axles) {
     for (const y of [0.06, W - 0.46]) {
       el(
         "rect",
@@ -474,6 +487,61 @@ export function busScene(
     person(layer, tr.kind, `${key}-r${i}`),
   );
   return { svg, bus: g, ghost, leaves, riders, layer };
+}
+
+/** An articulated bus's joint: its bellows' folds along both walls, and the turntable in the floor. */
+function drawJoint(
+  g: El,
+  { x0, x1 }: { x0: number; x1: number },
+  W: number,
+): void {
+  const folds = Math.round((x1 - x0) / 0.1);
+  const step = (x1 - x0) / folds;
+  for (const [wall, out] of [
+    [0, -1],
+    [W, 1],
+  ] as const) {
+    const points = Array.from({ length: folds }, (_, k) => {
+      const x = x0 + k * step;
+      return `L ${m(x + step / 2)} ${m(wall + out * 0.05)} L ${m(x + step)} ${m(wall - out * 0.06)}`;
+    });
+    el(
+      "path",
+      {
+        d: `M ${m(x0)} ${m(wall - out * 0.06)} ${points.join(" ")}`,
+        fill: "none",
+        stroke: COLORS.wheel,
+        "stroke-width": 3,
+        "stroke-linejoin": "round",
+      },
+      g,
+    );
+  }
+  for (const x of [x0, x1])
+    el(
+      "line",
+      {
+        x1: m(x),
+        y1: m(0.06),
+        x2: m(x),
+        y2: m(W - 0.06),
+        stroke: COLORS.fitting,
+        "stroke-width": 1.5,
+      },
+      g,
+    );
+  el(
+    "circle",
+    {
+      cx: m((x0 + x1) / 2),
+      cy: m(W / 2),
+      r: m((x1 - x0) / 2),
+      fill: "none",
+      stroke: COLORS.fitting,
+      "stroke-width": 1.5,
+    },
+    g,
+  );
 }
 
 /** The driver's corner: seat, driver, wheel, dashboard, and the screen behind, and the mirrors outside. */

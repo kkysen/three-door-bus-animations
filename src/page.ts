@@ -2,7 +2,13 @@
 
 import { apply, h, mount, need, postHeight } from "./dom.ts";
 import { busesSvg } from "./export.ts";
-import { type Arrival, busFrame, busScene, planHeight } from "./scene.ts";
+import {
+  type Arrival,
+  busFrame,
+  busScene,
+  planHeight,
+  planLength,
+} from "./scene.ts";
 import { parseChoices, withChoices } from "./savings.ts";
 import { savingsSection } from "./savings-section.ts";
 import {
@@ -20,6 +26,7 @@ import {
   BOARD,
   BUSES,
   capacityOf,
+  mostBoarding,
   seatsOf,
   DOOR_OPEN,
   ease,
@@ -49,6 +56,8 @@ interface Item {
   run: Run | null;
   /** The height its plan is drawn at, m: every bus's the same, so they line up. */
   height: number;
+  /** The bus length its plan makes room for, m. */
+  length: number;
   parts: Parts | null;
   section: HTMLElement;
   num: HTMLElement;
@@ -129,6 +138,7 @@ function addBus(scenario: Scenario): Item {
     scenario,
     run: null,
     height: 0,
+    length: 0,
     parts: null,
     section,
     num,
@@ -317,7 +327,7 @@ const busiestInfo = (): (Node | string)[] => [
     h(
       "li",
       {},
-      "Split on/off: the front door is busiest for getting on. For getting off, it is the rear door on the Xcelsior (we assume riders keep right) or the middle door on the Urbino (our choice).",
+      "Split on/off: the front door is busiest for getting on. For getting off, it is the rear door on the Xcelsior 40 (we assume riders keep right) the middle door on the Urbino 12, and the second door on the articulated buses (our choices).",
     ),
   ),
 ];
@@ -383,6 +393,7 @@ function setupFor(item: Item): HTMLElement {
     on.value = String(s.boarding);
     const capacity = capacityOf(s.bus);
     for (const input of [onBoard, off, on]) input.max = String(capacity);
+    on.max = String(mostBoarding(s.bus));
     holds.textContent = `${seatsOf(s.bus)} seats, ${capacity} in all`;
     doors.replaceChildren(
       ...BUSES[s.bus].doorSets.map((d) =>
@@ -480,15 +491,17 @@ function changed(fromUrl = false): void {
 }
 
 /** Draws `item`'s run anew, its ids prefixed with its uid. */
-function mountBus(item: Item, run: Run, height: number): void {
+function mountBus(item: Item, run: Run, height: number, length: number): void {
   const prefix = `b${item.uid}`;
   const scene = busScene(
     run,
     `${run.bus.name}: riders leaving and boarding at a stop`,
     prefix,
     height,
+    length,
   );
   item.height = height;
+  item.length = length;
   mount(item.plan, scene.svg);
   const find = (id: unknown): Element =>
     need(item.plan, `[id="${String(id)}"]`, Element);
@@ -507,9 +520,12 @@ function drawAll(): void {
   const runs = items.map((item) => runOf(item.scenario, END - LEAD));
   // Every bus's sidewalk is as deep as the deepest line waiting to board at any of them.
   const height = planHeight(runs);
+  // And its road as long as the longest needs, so every bus is drawn to one scale.
+  const length = planLength(runs);
   items.forEach((item, n) => {
     const run = runs[n] as Run;
-    if (run !== item.run || height !== item.height) mountBus(item, run, height);
+    if (run !== item.run || height !== item.height || length !== item.length)
+      mountBus(item, run, height, length);
     const bus = BUSES[item.scenario.bus];
     item.num.textContent = String(n + 1);
     item.title.textContent = bus.name;

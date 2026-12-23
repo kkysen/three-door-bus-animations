@@ -7,6 +7,7 @@ import {
   BOARD,
   BUSES,
   capacityOf,
+  mostBoarding,
   dwellOf,
   DT,
   LEAD,
@@ -35,6 +36,9 @@ const SETTLED = 26;
 /** Two riders on the aisle line are at least this far apart along it, m: the closest two rows are 0.36 m apart. */
 const APART = 0.35;
 
+/** Two doors' stretches of an articulated bus's aisle are this far apart, m: `MEET` in `plan.ts`, less rounding. */
+const CLEAR = 0.354;
+
 /** Loads from empty to full each way, with small and crush ones among them. */
 function loads(bus: BusKey): [number, number, number][] {
   const cap = capacityOf(bus);
@@ -42,7 +46,7 @@ function loads(bus: BusKey): [number, number, number][] {
   for (const onBoard of [0, 1, 11, 17, 20, 35, 49, 56, 63, 70, cap - 1, cap])
     for (const alighting of [0, 1, 7, 20, 42, onBoard - 1, onBoard]) {
       if (alighting < 0 || alighting > onBoard) continue;
-      const room = cap - onBoard + alighting;
+      const room = Math.min(cap - onBoard + alighting, mostBoarding(bus));
       for (const boarding of [0, 1, 8, 14, 35, 59, 75, room])
         if (boarding <= room)
           out.set([onBoard, alighting, boarding].join("/"), [
@@ -134,7 +138,11 @@ describe("plan", () => {
         loadsOf(s).forEach((channels, d) => {
           const mine = trips.filter((t) => t.door === d);
           const offs = mine.filter((t) => t.off);
-          expect(offs.length, at).toBe(channels.reduce((n, c) => n + c.off, 0));
+          // On a very full articulated bus, a rider or two may get off at the next door instead.
+          expect(
+            Math.abs(offs.length - channels.reduce((n, c) => n + c.off, 0)),
+            at,
+          ).toBeLessThanOrEqual(bus.joint === undefined ? 0 : 2);
           expect(mine.length - offs.length, at).toBe(
             channels.reduce((n, c) => n + c.on, 0),
           );
@@ -152,6 +160,23 @@ describe("plan", () => {
               9,
             );
         });
+        // On an articulated bus, each door's riders keep to a stretch of the aisle of their own, off and on:
+        // the argument that nobody meets another door's riders rests on this.
+        if (bus.joint !== undefined)
+          for (const off of fare.policy === "front" ? [true] : [true, false]) {
+            let end = -Infinity;
+            for (const d of bus.doors.keys()) {
+              const used = trips
+                .filter((t) => t.off === off && t.door === d)
+                .flatMap((t) => [t.laneX, t.row]);
+              if (used.length === 0) continue;
+              expect(
+                Math.min(...used) - end,
+                `${at}: door ${d}'s stretch, ${off ? "off" : "on"}`,
+              ).toBeGreaterThan(CLEAR);
+              end = Math.max(...used);
+            }
+          }
         // Nobody waits for a place beyond the bus's rear.
         for (const t of trips)
           expect(t.row, `${at}: rider ${t.rider}`).toBeLessThan(bus.length);

@@ -47,7 +47,9 @@ each six fields separated by dots:
 ?b=xd40.20.20.20.off.c&b=urbino.20.20.20.off.c
 ```
 
-1. The bus: `xd40`, the New Flyer Xcelsior 40 ft, or `urbino`, the Solaris Urbino 12.
+1. The bus: `xd40`, the New Flyer Xcelsior 40 ft; `urbino`, the Solaris Urbino 12;
+   or, articulated, `xd60`, the New Flyer Xcelsior 60 ft,
+   and `urbino18` and `urbino18-42`, the Solaris Urbino 18 with 49 seats and with 42.
 2. Riders on board as it arrives, including those getting off.
 3. Riders getting off.
 4. Riders getting on.
@@ -58,8 +60,9 @@ each six fields separated by dots:
 
 A field missing or not understood takes its default, `xd40.20.20.20.tap.s`,
 and the riders are kept within the bus:
-those getting off at most those on board, and nobody over its capacity.
-With no `b`, the page shows both buses with their defaults.
+those getting off at most those on board, nobody over its capacity,
+and at most 90 getting on an `xd60`.
+With no `b`, the page shows `xd40` and `urbino` with their defaults.
 Changing a setting on the page rewrites its URL, so it can be copied to share the comparison.
 
 ### What the buses would save

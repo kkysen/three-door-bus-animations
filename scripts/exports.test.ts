@@ -714,6 +714,41 @@ describe("the bus stop page's buses", () => {
   }, 30_000);
 });
 
+describe("articulated buses", () => {
+  test("they can be picked, share a scale with the other buses, and leave the savings to standard ones", async () => {
+    const { page, errors } = await stopPage(
+      "?b=xd40.20.20.20.tap.s&b=urbino.20.20.20.tap.s",
+    );
+    try {
+      const widths = () =>
+        page
+          .locator('.bus svg[role="img"]')
+          .evaluateAll((all) =>
+            all.map((s) => s.getAttribute("viewBox")?.split(" ")[2]),
+          );
+      const before = await widths();
+      expect(new Set(before).size).toBe(1);
+      const headline = page.locator("#savings .headline");
+      for (const bus of ["xd60", "urbino18", "urbino18-42"]) {
+        await page
+          .locator(".bus")
+          .nth(1)
+          .locator(".setup select")
+          .first()
+          .selectOption(bus);
+        expect(page.url()).toContain(`&b=${bus}.`);
+        const after = await widths();
+        expect(new Set(after).size).toBe(1);
+        expect(Number(after[0])).toBeGreaterThan(Number(before[0]) * 1.4);
+        expect(await headline.textContent()).toContain("articulated");
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+});
+
 describe("what the buses would save New York", () => {
   test("it follows the buses and the choices, which the URL keeps", async () => {
     const { page, errors } = await stopPage();

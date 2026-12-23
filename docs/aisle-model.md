@@ -191,6 +191,8 @@ The one who leaves first sets out up to 0.7 s sooner and walks slower over the h
 so both still cross at their times in 5.2.
 A row split between two doors gives the rider nearest the aisle the turn that leaves first.
 
+On articulated buses this never comes up (5.10).
+
 **The last exit and the first boarder** come from different arms where they can, so each has their own channel.
 Where they can't, that arm's boarders come in through the other channel.
 
@@ -285,7 +287,65 @@ The bus is never over capacity, so everyone has a place.
 - 5.6's trades happen before the first frame, so nobody sees whether they could be walked.
 - The rules in 5.3 for waiting and meeting came from running the planner over many loads and fixing what it found.
   `src/plan.test.ts` repeats that for a smaller set: riders on the line stay 0.35 m apart, as the closest rows are 0.36 m apart.
+- On articulated buses, 5.10 replaces those meeting rules with an argument.
 - No 2D check was made.
+
+### 5.10 Articulated buses: each door has its own stretch of the aisle
+
+The pairwise rules of 5.3 for two doors' riders meeting don't hold for every load:
+setting one rider out sooner can put them on the heels of the rider before them.
+So on articulated buses, two doors' riders going the same way through the doors (all off, or all on) never share any of the aisle.
+
+**The rule.** Each region between two doors is cut once for getting off, and once for getting on.
+The door before it uses only rows up to the cut, and the next door only rows 0.355 m or more past it.
+The rows between the two hold only people who stay, or nobody.
+Every stretch includes its door's own lanes, and is 0.355 m clear of the next door's lanes too.
+
+**Riders of two doors never meet.**
+A rider getting off walks from their row to their door's lane, and one getting on from the lane to their row or stop.
+Both ends are in their door's stretch, and the walk between them along the line never turns back, so all of it is in the stretch.
+Two doors' stretches are at least 0.355 m apart, so at every moment the riders are too.
+This uses no times, so it holds whatever the loads, fares, and speeds.
+
+**Riders of one door never meet, getting off.**
+Within an arm they go nearest first, and cross the door a fixed time apart.
+Each walks the same line at the same top speed at each point, starting from rest,
+so the one behind passes any point at least that time after the one ahead.
+That time is 0.65 s or more, all that any row in 5.4 needs at full speed.
+Nobody sets out early.
+A door's two arms end at its own lanes, and take turns at the same spacing.
+
+**Riders of one door never meet, getting on.**
+These are the same walks run backward: farthest first, the same time apart (5.4).
+With no other door's boarders in their stretch, they never wait for one.
+Nobody stops on the line or in the well while a place beside the line is left in their arm,
+so nobody later has to walk past someone standing there; they wait for the row to clear instead.
+
+**Riders getting on and riders of another door getting off** may use the same rows, at different times.
+A door's boarding waits until its first boarder in each arm finds the way clear (5.2), at the latest ending at `D − 0.75`.
+That this is late enough is the arithmetic of 5.5, not a proof for any bus.
+With front-door boarding, there is one line of boarders and so no second stretch;
+they wait short of a door still letting riders off, as in 5.3.
+
+**The cuts always exist.** This is a matter of counts, done before anyone is planned:
+
+- _Getting off._ People who stay trade places with riders getting off before the first frame (5.6),
+  so any split of the riders between stretches with enough places can be staged.
+  The planner takes the one that changes the fewest riders' doors, then moves the fewest riders.
+- On a very full bus, with nobody to trade with, a door's exact number may need part of a row.
+  Then up to four riders first stand on the line in their own door's stretch, where they are the first out of their arm.
+  If that isn't enough, one or two riders use the next door instead.
+  That door's last rider still leaves at `E`, and its riders come evenly spaced before that, never under 0.65 s apart, so no waiting time changes.
+- _Getting on._ Boarders a stretch has no place for stop on the line or in the well, as in 5.3, and find a place after the close.
+  If a stretch is still short, people who stay move out of it, first into the rows between stretches.
+- With more than 90 getting on the Xcelsior 60, or 104 the 49-seat Urbino 18,
+  the front door's share would not fit in front of the second door, so the page doesn't allow it.
+
+The planner throws an error if there is no cut, rather than letting two doors' riders meet.
+`src/plan.test.ts` checks the stretches themselves, 0.355 m apart, on every articulated stop it plans.
+
+The two shorter buses keep the rules of 5.3, which are checked and not proven:
+on a full Xcelsior 40 where everyone gets off, a clear cut would move 8 riders to the other door.
 
 ## 6. Making room: step aside, push in, step off
 
