@@ -155,6 +155,12 @@ const MIN_DEPTH =
   3 * QUEUE_ROW;
 const SCALE_ROOM = 0.75;
 /**
+ * The height of the strip under the deepest rider that only the scale bar and the sidewalk's label use,
+ * as a share of the width of a plan for buses up to `length` m long, for a page to crop. It leaves 0.15 m under the riders.
+ */
+export const scaleStrip = (length: number): number =>
+  (SCALE_ROOM - 0.15) / viewWidth(length);
+/**
  * The height, m, of a bus plan deep enough for every crowd waiting to board in `runs`.
  * A page drawing buses together gives them all the height of the deepest, so they line up.
  */
@@ -172,6 +178,8 @@ export const planView = (runs: Run[]): { width: number; height: number } => ({
 });
 /** The class of a bus plan's own labels, the sidewalk's, the stop's, and the scale bar's, to size them apart from the rest. */
 export const PLAN_LABEL = "plan-label";
+/** The class of the group with the scale bar and the sidewalk's label, for a page that crops them to hide. */
+const PLAN_SCALE = "plan-scale";
 
 export interface BusScene {
   svg: El;
@@ -253,7 +261,8 @@ export function busScene(
   );
   // Beneath the deepest rider waiting to board, beside the scale bar, where no rider stands or walks however large the crowds,
   // and well clear of the stop's label, so the two stay apart however large the page sets them.
-  text(svg, "Sidewalk", {
+  const scale = el("g", { class: PLAN_SCALE }, svg);
+  text(scale, "Sidewalk", {
     x: m(SIGN_X - 3.0),
     y: m(height - 0.3),
     "text-anchor": "end",
@@ -303,7 +312,7 @@ export function busScene(
         stroke: COLORS.fg,
         "stroke-width": 1,
       },
-      svg,
+      scale,
     );
   }
   for (const [x, s] of [
@@ -311,7 +320,7 @@ export function busScene(
     [1, "1"],
     [2, "2 m"],
   ] as const) {
-    text(svg, s, {
+    text(scale, s, {
       x: m(OX + x),
       y: m(barY - 0.17),
       "text-anchor": x === 2 ? "start" : "middle",

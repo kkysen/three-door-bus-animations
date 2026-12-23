@@ -8,8 +8,9 @@ import {
   busScene,
   planHeight,
   planLength,
+  scaleStrip,
 } from "./scene.ts";
-import { isArticulated, parseChoices, withChoices } from "./savings.ts";
+import { parseChoices, withChoices } from "./savings.ts";
 import { savingsSection } from "./savings-section.ts";
 import {
   clampRiders,
@@ -85,7 +86,6 @@ interface Item {
 
 const busesHost = need(document, "#buses", HTMLElement);
 const barsHost = need(document, ".bars", HTMLElement);
-const verdict = need(document, "#verdict", HTMLElement);
 
 // Runs already simulated, by their scenario and the moment they run to, so a redraw only simulates what changed.
 const cache = new Map<string, Run>();
@@ -105,30 +105,6 @@ let nextUid = 0;
 // The bus pulls in over `PULL_IN` s, slowing evenly to a stop from `APPROACH` m out, then its doors open over `DOOR_OPEN` s,
 // all before the clock starts: `t` is the page's time, and the stop's is `t - LEAD`.
 const APPROACH = 12;
-
-/** Which bus leaves first and by how much, in a sentence for each length of bus that has two; empty for one bus. */
-function verdictOf(scenarios: Scenario[], dwells: number[]): string {
-  // As the clocks show them, so the difference is the one the reader would work out.
-  const buses = scenarios.map(({ bus }, i) => ({
-    bus,
-    name: `${BUSES[bus].short} (bus ${i + 1})`,
-    at: Number((dwells[i] ?? 0).toFixed(1)),
-  }));
-  const sizes = [false, true]
-    .map((long) => buses.filter(({ bus }) => isArticulated(bus) === long))
-    .filter((group) => group.length > 1);
-  return (sizes.length > 0 ? sizes : [buses])
-    .filter((group) => group.length > 1)
-    .map((group) => {
-      const [first, ...rest] = [...group].sort((a, b) => a.at - b.at);
-      const last = rest.at(-1);
-      if (first === undefined || last === undefined) return "";
-      if (first.at === last.at)
-        return `The ${first.name} and ${last.name} leave at the same time.`;
-      return `The ${first.name} leaves ${(last.at - first.at).toFixed(1)} s before the ${last.name}.`;
-    })
-    .join(" ");
-}
 
 let END = 0;
 let longest = 0;
@@ -554,6 +530,7 @@ function mountBus(item: Item, run: Run, height: number, length: number): void {
   item.height = height;
   item.length = length;
   mount(item.plan, scene.svg);
+  item.plan.style.setProperty("--scale-strip", `${100 * scaleStrip(length)}%`);
   const find = (id: unknown): Element =>
     need(item.plan, `[id="${String(id)}"]`, Element);
   item.run = run;
@@ -591,10 +568,6 @@ function drawAll(): void {
   const dwells = items.map((i) => i.run?.dwell ?? 0);
   longest = Math.max(...dwells);
   const fastest = Math.min(...dwells);
-  verdict.textContent = verdictOf(
-    items.map((i) => i.scenario),
-    dwells,
-  );
   for (const item of items)
     item.bar.classList.toggle(
       "fastest",

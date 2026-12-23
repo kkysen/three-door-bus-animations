@@ -449,6 +449,9 @@ describe("the bus stop page's buses", () => {
               return { left, right, top, bottom };
             }),
           );
+        // The buttons that pick the buses are on one line.
+        const tops = (await boxes("#presets button")).map(({ top }) => top);
+        expect(new Set(tops).size).toBe(1);
         await page
           .locator(".show")
           .evaluate((e) => e.scrollIntoView({ block: "start" }));

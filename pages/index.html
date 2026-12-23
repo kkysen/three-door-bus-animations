@@ -60,13 +60,7 @@
       /* The time slider with each bus's time under it, read as one control:
          the slider's thumb is big enough to drag by touch, on a thin track. */
       .deck {
-        display: grid;
-        grid-template-columns: auto minmax(0, 1fr);
-        gap: 8px 16px;
-        align-items: center;
-      }
-      .deck .bars {
-        grid-column: 1 / -1;
+        display: contents;
       }
       .scrub {
         display: flex;
@@ -88,23 +82,22 @@
         color: var(--muted);
         font-size: 0.9rem;
       }
+      /* Play, the speed, and the key in one row, then the slider and each bus's time under it. */
       .player {
         display: grid;
-        gap: 12px;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 8px 16px;
+        align-items: center;
+      }
+      .player .extras {
+        grid-area: 1 / 2;
+      }
+      .player .scrub.time,
+      .player .bars {
+        grid-column: 1 / -1;
       }
       .extras .legend {
         margin-left: auto;
-      }
-      .verdict {
-        margin: 0;
-        padding-top: 12px;
-        border-top: 1px solid var(--rule);
-        font-size: 1.1rem;
-        font-weight: 600;
-        color: var(--navy);
-      }
-      .verdict:empty {
-        display: none;
       }
       /* Which buses to compare, as one row of joined buttons, the current one filled. */
       #presets {
@@ -784,6 +777,9 @@
           display: contents;
         }
         .deck {
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr);
+          align-items: center;
           position: sticky;
           top: 0;
           z-index: 1;
@@ -796,6 +792,9 @@
           border-block: 1px solid var(--rule);
           box-shadow: 0 4px 8px -4px rgb(0 5 22 / 0.2);
         }
+        .player .scrub.time {
+          grid-column: auto;
+        }
         .deck .buttons {
           gap: 8px;
         }
@@ -803,23 +802,38 @@
           order: 1;
           gap: 12px;
         }
-        .verdict {
-          order: 2;
-          padding: 0;
-          border: 0;
-        }
-        /* The key to the riders' colors goes right above the buses. */
+        /* The speed and the key share a line right above the buses, with the key's words cut short to fit. */
         .extras {
-          display: contents;
-        }
-        .extras .legend {
-          order: 1;
-          margin-left: 0;
+          flex-wrap: nowrap;
+          justify-content: space-between;
         }
         .extras .speed {
-          order: 3;
+          flex: 0 1 10rem;
+          gap: 8px;
+          min-width: 0;
+        }
+        .extras .speed input {
+          height: 28px;
+        }
+        .extras .speed output {
+          min-width: 1.6rem;
+          font-size: 0.9rem;
+        }
+        .extras .legend {
           flex: none;
-          width: 12rem;
+          flex-wrap: nowrap;
+          gap: 10px;
+          margin-left: 0;
+          font-size: 0.85rem;
+        }
+        .legend i {
+          margin-right: 4px;
+        }
+        .legend .long {
+          display: none;
+        }
+        .legend .word {
+          text-transform: capitalize;
         }
         .more {
           order: 4;
@@ -976,12 +990,53 @@
           margin-inline: -12px;
         }
       }
+      /* Held upright, the buses are as close together as they can be, so more of them is in view. */
+      @media (max-width: 600px) and (orientation: portrait) {
+        /* The buttons fill the line, without a word before them, so they stay on one. */
+        #presets span {
+          display: none;
+        }
+        #presets {
+          flex-wrap: nowrap;
+        }
+        #presets button {
+          flex: 1 1 auto;
+          padding-inline: 4px;
+          white-space: nowrap;
+        }
+        .show {
+          gap: 8px;
+        }
+        .buses {
+          gap: 6px;
+        }
+        .bus {
+          padding-top: 4px;
+          gap: 4px;
+        }
+        .bus .settings {
+          padding-block: 2px;
+        }
+        /* Only the last bus keeps the strip of sidewalk with the scale bar, as all are drawn to one scale. */
+        .bus:not(:last-child) .plan {
+          overflow: hidden;
+        }
+        .bus:not(:last-child) .plan-scale {
+          visibility: hidden;
+        }
+        .bus:not(:last-child) .plan svg {
+          margin-bottom: calc(-1 * var(--scale-strip));
+        }
+      }
       /* Held sideways, the buses are side by side, each under half of a deck one row tall. */
       @media (orientation: landscape) and (max-height: 500px) {
+        .setup :is(label, .field > span) {
+          font-size: 0.85rem;
+        }
         .deck {
           grid-template-columns: auto minmax(0, 2fr) minmax(0, 3fr);
         }
-        .deck .bars {
+        .player .bars {
           grid-column: auto;
         }
         /* The controls in two rows, each label beside its control: the bus, riders, and Remove, then the rest. */
@@ -1016,7 +1071,7 @@
           order: 2;
         }
         .setup > .doors:not([hidden]) {
-          flex: 3;
+          flex: 2.5;
         }
         .setup > .field > select {
           flex: 1;
@@ -1049,9 +1104,9 @@
         <h1>Three Doors Open: A Busy Stop</h1>
         <a class="page-link" href="door-channels/">What’s a door channel? →</a>
         <p class="lede">
-          Each bus here gets the same riders at the same stop. The more people
-          who can get through its doors at once, the sooner it leaves. Change
-          the buses, riders, and fares to see how much sooner.
+          Each bus gets the same riders at the same stop. The more who can get
+          through its doors at once, the sooner it leaves. Change the buses,
+          riders, and fares to compare.
         </p>
       </header>
 
@@ -1101,7 +1156,7 @@
                 </svg>
               </button>
             </div>
-            <div class="scrub">
+            <div class="scrub time">
               <input
                 id="scrub"
                 type="range"
@@ -1115,7 +1170,6 @@
             </div>
             <div class="bars" aria-label="Time at the stop"></div>
           </div>
-          <p class="verdict" id="verdict"></p>
           <div class="extras">
             <div class="scrub speed">
               <label for="speed">Speed</label>
@@ -1130,9 +1184,21 @@
               <output id="speed-out" for="speed">3×</output>
             </div>
             <div class="legend">
-              <span><i style="background: var(--alight)"></i>Getting off</span
-              ><span><i style="background: var(--board)"></i>Getting on</span
-              ><span><i style="background: var(--muted)"></i>Staying on</span>
+              <span
+                ><i style="background: var(--alight)"></i
+                ><span class="long">Getting </span
+                ><span class="word">off</span></span
+              ><span
+                ><i style="background: var(--board)"></i
+                ><span class="long">Getting </span
+                ><span class="word">on</span></span
+              ><span
+                ><i style="background: var(--muted)"></i>Staying<span
+                  class="long"
+                >
+                  on</span
+                ></span
+              >
             </div>
           </div>
         </section>
