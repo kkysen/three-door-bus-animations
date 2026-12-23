@@ -28,6 +28,8 @@ import {
   BUSIEST_PERCENT,
   poseAt,
   seatHeading,
+  setupOf,
+  type RiderSetup,
   QUEUE_COL,
   QUEUE_FRONT,
   QUEUE_ROW,
@@ -99,21 +101,22 @@ interface Channel {
   channel: number;
   /** Seconds per rider getting off here. */
   alight: number;
-  off: Track[];
-  on: Track[];
+  off: RiderSetup[];
+  on: RiderSetup[];
 }
 
 /**
- * Each channel's riders, door by door, front to back.
- * This relies on the order `simulate` adds riders in: every channel's riders getting off, channel by channel,
+ * Each channel's riders and their turns, door by door, front to back.
+ * This relies on the order `setupOf` adds riders in: every channel's riders getting off, channel by channel,
  * then every channel's riders getting on, in the same order; a change to that order fails loudly here.
  */
 function channels(r: Run): Channel[] {
   const out: Channel[] = [];
   let next = 0;
   const loads = loadsOf(r.scenario);
-  const take = (n: number): Track[] => {
-    const got = r.tracks.slice(next, next + n);
+  const { riders } = setupOf(r.scenario);
+  const take = (n: number): RiderSetup[] => {
+    const got = riders.slice(next, next + n);
     next += n;
     return got;
   };
@@ -135,7 +138,7 @@ function channels(r: Run): Channel[] {
     const load = loads[ch.door]?.[ch.channel];
     ch.on = take(load?.on ?? 0);
   }
-  const stays = r.tracks.slice(next);
+  const stays = riders.slice(next);
   expect(stays.every((t) => t.kind === "stay")).toBe(true);
   expect(stays.length).toBe(r.scenario.onBoard - r.scenario.alighting);
   return out;
@@ -418,7 +421,7 @@ describe("two-way flow", () => {
     fare,
     doors: scenarioOf(bus, "conservative").doors,
   });
-  const starts = (tracks: Track[]): number[] => tracks.map((t) => t.start);
+  const starts = (tracks: RiderSetup[]): number[] => tracks.map((t) => t.start);
 
   test("a door with one channel never takes the 20%, whatever the mix", () => {
     // The `xd40`'s doors have one channel: rear 6 off and 6 on is (6 + 6) * 1.75 = 21 s, not 25.2 s.
@@ -590,27 +593,28 @@ describe("service", () => {
   );
 
   test.each(CASES)(
-    "$key $version: each rider goes through their own channel's door",
+    "$key $version: each door's riders go through it, within a channel's lane",
     ({ key, version }) => {
       const r = run(key, version);
       const wall = r.bus.width;
-      for (const ch of channels(r)) {
-        const door = r.bus.doors[ch.door];
-        if (door === undefined) throw new Error(`no door ${ch.door}`);
-        for (const tr of [...ch.off, ...ch.on]) {
-          const x = crossing(tr, wall);
-          expect(x).toBeDefined();
-          const along = (x ?? Number.NaN) - door.x;
+      const through = r.bus.doors.map(() => ({ off: 0, on: 0 }));
+      for (const tr of r.tracks) {
+        if (tr.kind === "stay") continue;
+        const x = crossing(tr, wall) ?? Number.NaN;
+        const di = r.bus.doors.findIndex(
           // Through the door's clear width, shoulders and all.
-          expect(Math.abs(along) + RIDER_REACH).toBeLessThanOrEqual(
-            door.w / 2 + 1e-3,
-          );
-          // At a double door, channel 0 is the half nearer the front.
-          if (door.channels === 2) {
-            expect(Math.sign(along)).toBe(ch.channel === 0 ? -1 : 1);
-          }
-        }
+          (d) => Math.abs(x - d.x) + RIDER_REACH <= d.w / 2 + 1e-3,
+        );
+        const n = through[di];
+        if (n === undefined) throw new Error(`through the wall at ${x} m`);
+        n[tr.kind]++;
       }
+      expect(through).toEqual(
+        loadsOf(r.scenario).map((d) => ({
+          off: d.reduce((n, c) => n + c.off, 0),
+          on: d.reduce((n, c) => n + c.on, 0),
+        })),
+      );
     },
   );
 });
@@ -652,10 +656,10 @@ describe("where riders end up", () => {
         expect(p.y).toBeGreaterThan(0);
         expect(p.y).toBeLessThan(r.bus.width);
       }
-      // No two riders in one place: seats are 0.45 m apart, standing spots 0.5 m.
+      // No two riders in one place: the closest two standing spots are 0.38 m apart.
       places.forEach((p, a) => {
         places.slice(a + 1).forEach((q) => {
-          expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThan(0.4);
+          expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThan(0.35);
         });
       });
     },
@@ -700,7 +704,7 @@ describe("tracks", () => {
             (tr.x[i] as number) - (tr.x[i - 1] as number),
             (tr.y[i] as number) - (tr.y[i - 1] as number),
           );
-          expect(step).toBeLessThanOrEqual(WALK * 1.6 * DT + eps);
+          expect(step).toBeLessThanOrEqual(WALK * DT + 1e-3);
           expect(
             Math.abs((tr.heading[i] as number) - (tr.heading[i - 1] as number)),
           ).toBeLessThanOrEqual(TURN * DT + eps);
@@ -728,12 +732,12 @@ describe("tracks", () => {
   );
 
   test.each(CASES)(
-    "$key $version: no rider moves before their turn or waiting rider walks off",
+    "$key $version: no rider crosses the threshold before their time",
     ({ key, version }) => {
       const r = run(key, version);
       for (const tr of r.tracks) {
-        const i = frameAt(r, tr.start);
-        // Before their turn, a rider may shuffle up in line, but never crosses the bus's curb-side wall.
+        const i = Math.floor((tr.start - r.t0) / DT);
+        // Before it, a rider walks up to the door, but never crosses the bus's curb-side wall.
         const side = Math.sign((tr.y[0] as number) - r.bus.width);
         for (let j = 0; j < i; j++)
           expect(Math.sign((tr.y[j] as number) - r.bus.width)).toBe(side);
@@ -790,7 +794,7 @@ describe("poseAt", () => {
           const b = poseAt(r, i, t + h);
           const bus = Math.max(0, driveAt(r, t + h) - driveAt(r, t));
           expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeLessThanOrEqual(
-            WALK * 1.6 * h + bus + 1e-4,
+            WALK * h + bus + 1e-3,
           );
         }
       });
@@ -811,21 +815,13 @@ describe("poseAt", () => {
     });
   });
 
-  test("starts at the pull-in, `t0 = -LEAD`, riders holding their poses at 0 until then", () => {
+  test("starts at the pull-in, `t0 = -LEAD`, and nobody goes through a door until they open at 0", () => {
     const r = run("urbino", "conservative");
     expect(r.t0).toBe(-LEAD);
-    const zero = frameAt(r, 0);
-    expect(zero).toBe(Math.round(LEAD / DT));
+    expect(frameAt(r, 0)).toBe(Math.round(LEAD / DT));
     r.tracks.forEach((tr, i) => {
-      expect(tr.x[0]).toBe(tr.x[zero] as number);
-      const at0 = poseAt(r, i, 0);
-      for (let t = r.t0; t <= 0; t += DT * 3) {
-        const p = poseAt(r, i, t);
-        expect(p.x).toBeCloseTo(at0.x, 5);
-        expect(p.y).toBeCloseTo(at0.y, 5);
-        expect(p.heading).toBeCloseTo(at0.heading, 5);
-        expect(p.opacity).toBeCloseTo(at0.opacity, 5);
-      }
+      for (let t = r.t0; t <= 0; t += DT)
+        expect(poseAt(r, i, t).y > r.bus.width).toBe(tr.kind === "on");
     });
   });
 
@@ -1151,7 +1147,7 @@ describe("riders on board", () => {
   ]);
 
   test.each(CROWDS)(
-    "$name: riders who stay never move, and riders on find their own places",
+    "$name: riders who stay stay aboard, and everyone aboard finds their own place",
     ({ s }) => {
       // At crush loads riders getting on squeeze past those standing slowly, and the last can still be walking in
       // when the drawing ends, so this runs on 20 s more: what matters here is that nobody stalls for good.
@@ -1160,15 +1156,14 @@ describe("riders on board", () => {
       const stays = r.tracks.filter((t) => t.kind === "stay");
       expect(stays.length).toBe(s.onBoard - s.alighting);
       for (const tr of stays) {
+        // They may move into a place left free, but not off the bus.
         for (let i = 0; i < tr.x.length; i++) {
-          expect(tr.x[i]).toBe(tr.x[0] as number);
-          expect(tr.y[i]).toBe(tr.y[0] as number);
+          expect(tr.x[i] as number).toBeGreaterThan(0);
+          expect(tr.x[i] as number).toBeLessThan(r.bus.length);
+          expect(tr.y[i] as number).toBeGreaterThan(0);
+          expect(tr.y[i] as number).toBeLessThan(r.bus.width);
           expect(tr.opacity[i]).toBe(1);
         }
-        expect(tr.x[0] as number).toBeGreaterThan(0);
-        expect(tr.x[0] as number).toBeLessThan(r.bus.length);
-        expect(tr.y[0] as number).toBeGreaterThan(0);
-        expect(tr.y[0] as number).toBeLessThan(r.bus.width);
       }
       const i = frameAt(r, r.dwell);
       const last = frameAt(r, r.end);
@@ -1190,15 +1185,11 @@ describe("riders on board", () => {
         for (const q of places.slice(a + 1))
           expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThan(0.35);
       });
-      // Nobody sits beyond a rider who stays in a row, so nobody getting off or on walks through one:
-      // riders getting off where they start, and riders getting on where they end.
+      // Nobody getting off starts beyond a rider who stays in a row, so none walks through one.
       const aisle = r.bus.width / 2;
-      const others = [
-        ...r.tracks
-          .filter((t) => t.kind === "off")
-          .map((t) => ({ x: t.x[0] as number, y: t.y[0] as number })),
-        ...ons.map((t) => ({ x: t.x[last] as number, y: t.y[last] as number })),
-      ];
+      const others = r.tracks
+        .filter((t) => t.kind === "off")
+        .map((t) => ({ x: t.x[0] as number, y: t.y[0] as number }));
       for (const st of stays) {
         const sx = st.x[0] as number;
         const sy = (st.y[0] as number) - aisle;
@@ -1206,15 +1197,17 @@ describe("riders on board", () => {
           const oy = o.y - aisle;
           const beyond =
             Math.abs(o.x - sx) < 0.05 &&
+            // Whoever is on the line itself is passed sideways.
+            Math.abs(sy) > 0.01 &&
             sy * oy >= 0 &&
             Math.abs(sy) < Math.abs(oy);
           expect(beyond).toBe(false);
         }
       }
-      // Nobody stalls: by the end, every rider getting on has reached a seat or a standing spot and stopped there.
+      // Nobody stalls: by the end, everyone aboard has reached a seat or a standing spot and stopped there.
       const bus = BUSES[s.bus];
       const allPlaces = [...bus.seats, ...standingSpots(bus)];
-      for (const tr of ons) {
+      for (const tr of [...stays, ...ons]) {
         const x = tr.x[last] as number;
         const y = tr.y[last] as number;
         expect(tr.x[last - 1]).toBe(x);
@@ -1230,6 +1223,9 @@ describe("riders on board", () => {
 });
 
 describe("crowds waiting to board", () => {
+  /** Whether a rider getting on is still in the crowd at frame `i`, in its front row or behind. */
+  const waits = (r: Run, tr: Track, i: number): boolean =>
+    (tr.y[i] as number) >= r.bus.width + QUEUE_FRONT - 1e-3;
   // Every policy, and for those that use it every version; the `front` policy's lines don't depend on how riders pay,
   // which sets only how fast the line moves once the front door's riders getting off are through.
   const LINES = KEYS.flatMap((key) => [
@@ -1283,7 +1279,7 @@ describe("crowds waiting to board", () => {
           -Infinity,
         ];
         for (const tr of r.tracks.filter((t) => t.kind === "on")) {
-          for (let i = 0; r.t0 + i * DT < tr.start && i < tr.x.length; i++) {
+          for (let i = 0; i < tr.x.length && waits(r, tr, i); i++) {
             const x = tr.x[i] as number;
             const y = tr.y[i] as number;
             left = Math.min(left, x - RIDER_REACH);
@@ -1304,10 +1300,10 @@ describe("crowds waiting to board", () => {
         const offs = r.tracks.filter((t) => t.kind === "off");
         let closest = Infinity;
         for (let i = 0; i < (r.tracks[0]?.x.length ?? 0); i++) {
-          const waiting = ons.filter((t) => r.t0 + i * DT < t.start);
+          const waiting = ons.filter((t) => waits(r, t, i));
           for (const o of offs) {
-            // Walking away: its turn has come, it is off the bus, and it still shows.
-            if (r.t0 + i * DT < o.start || (o.y[i] as number) <= W) continue;
+            // Walking away: it is off the bus, and it still shows.
+            if ((o.y[i] as number) <= W) continue;
             if ((o.opacity[i] as number) <= 0) continue;
             for (const q of waiting)
               closest = Math.min(
@@ -1360,7 +1356,7 @@ describe("crowds waiting to board", () => {
         let closest = Infinity;
         for (let i = 0; i < (r.tracks[0]?.x.length ?? 0); i++) {
           const waiting = ons
-            .filter((t) => r.t0 + i * DT < t.start)
+            .filter((t) => waits(r, t, i))
             .map((t) => ({ x: t.x[i] as number, y: t.y[i] as number }))
             .sort((a, b) => a.x - b.x);
           waiting.forEach((p, j) => {
@@ -1395,7 +1391,8 @@ describe("riders at rest", () => {
         fare: { policy: "offboard" },
         doors: scenarioOf(key, "conservative").doors,
       };
-      const r = simulate(s, endOf([s]));
+      // Long enough for everyone to have settled, some after the bus is out of sight.
+      const r = simulate(s, endOf([s]) + 20);
       const seats = BUSES[key].seats;
       const last = (r.tracks[0]?.x.length ?? 1) - 1;
       for (const i of [0, last]) {

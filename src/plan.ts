@@ -1,737 +1,1639 @@
-// A 1D planner for riders getting off a bus, by the greedy clamp of `docs/aisle-model.md`, section 5.
-// Riders are planned one at a time, latest door time first, with time running backward:
-// each walks the aisle as fast as its speed allows, but never closer than `GAP` behind a rider planned before it
-// going the same way, and every wait is known from that order, never found by searching.
-// It reads only positions along the bus and across it, never bodies, and is not wired into `simulate` yet.
+// Plans every rider's motion through a stop, by section 5 of `docs/aisle-model.md`.
+// Riders are first staged, before the first frame, so nobody who stays is in the way.
+// Then each door's riders get off nearest first and get on farthest first, one way at a time along each arm of the aisle,
+// at evenly spaced times that keep the TCQSM's last exit and dwell.
+// Last, riders left on the aisle line or in a door's well move into the places still free.
+// It reads only positions along the aisle and in from it, never bodies, and never searches for conflicts.
 
+import { FOLLOW_GAP, BODY_WIDTH } from "./aisle.ts";
 import {
-  BODY_WIDTH,
-  classify,
-  FOLLOW_GAP,
-  HALF_DEPTH,
-  speedFactor,
-  SQUEEZE_MIN_SPEED,
-  stretchesOf,
-  type Stretch,
-} from "./aisle.ts";
-import {
+  alightTime,
   BEHIND,
+  boardTime,
   DT,
+  dwellOf,
   LEAD,
   RIDER_REACH,
+  seatHeading,
+  STAND_HEADING,
+  standeeSeconds,
+  standingSpots,
   STRIDE,
   TURN,
   WALK,
+  type Door,
   type Point,
   type RiderSetup,
+  type Seat,
   type Setup,
   type Track,
 } from "./sim.ts";
 
 /** Centre to centre, m, that two riders going the same way along the aisle keep: shoulders plus the follow gap. */
 export const GAP = BODY_WIDTH + FOLLOW_GAP;
-/** A rider this close to the aisle line, m, is on it. */
-const ON_LINE = 0.01;
-/** A stayer within this far of the aisle line, m, but off it, stands in a spot beside the aisle. */
-const BESIDE = 0.4;
+/** Walking speed sideways between two riders standing on either side of the aisle line, m/s. */
+const SIDEWAYS = 0.65;
+/** How long before the doors start to close the last boarder is through, s: long enough to clear an inward door's leaves. */
+const LAST_ON = 0.75;
+/** How far inside the door, m, a rider stops in its well: clear of an inward door's leaves. */
+const WELL_STOP = 0.77;
+/** Least time between a rider going out through a channel and one coming in through it, s. */
+const TURNAROUND = 0.65;
+/** Riders of two doors using rows closer than this along the bus, m, take turns: places 0.36 m or more apart don't. */
+const MEET = 0.355;
+/** Least time between two doors' riders stepping onto the aisle line from rows that meet, s. */
+const CUT_APART = 0.7;
+/** Time to step off the aisle line, s. */
+const OFF_LINE = 0.45;
+/** Two places in a row, on the same side, are this close along the bus, m, as in `setupOf`. */
+const SAME_ROW = 0.05;
+/** A standing place this close to the aisle line, m, narrows it. */
+const INNER = 0.4;
 /** Spacing of the grid the speed profiles are integrated on, m. */
 const GRID = 0.01;
 /** How far past the door a rider steps before walking away along the curb, m. */
 const STEP_OUT = 0.5;
-/** How far each side's waiting column stands from the door's centre, m: where a double door's channels are. */
-const COLUMN_OFFSET = 0.3;
-/** How far, m, each rider waiting in a door's well stands behind the one in front. */
-const WAIT_SPACING = 0.3;
-/** How far inside the door, m, the front of a door's waiting column stands. */
-const DOOR_CLEAR = 0.25;
 /** How fast a rider who has walked off fades out, per second. */
 const FADE = 0.8;
 /** Positions this close, m, count as equal. */
 const EPS = 1e-9;
 
-/** +1 and -1 are the two ways along the aisle; 0 is a leg of zero length, which counts as both. */
-export type Direction = 1 | -1 | 0;
-
-/**
- * A rider getting off's aisle leg, forward in time, on the frame grid (frame `k` is at `-LEAD + k * DT`, and may be negative):
- * up from their row onto the aisle line at frame `up`, walking, and at their lane point at frame `arrive`.
- */
-export interface AisleLeg {
-  rider: number;
-  lane: number;
-  /** Forward, from the row toward the lane point. */
-  dir: Direction;
-  row: number;
-  laneX: number;
-  up: number;
-  arrive: number;
-  /** Position along the bus on each frame from `up` to `arrive`. */
-  x: Float64Array;
-}
-
-/**
- * Where `leg`'s rider blocks a rider getting on at frame `k` (section 5.4):
- * their row before they get up, their position while walking, and no limit (`null`) once in the well.
- */
-export function forwardBlocking(leg: AisleLeg, k: number): number | null {
-  if (k < leg.up) return leg.row;
-  if (k > leg.arrive) return null;
-  return leg.x[k - leg.up] as number;
-}
-
-/** A speed profile along a path of length `total`, from rest to rest: time from the start at each grid point. */
-interface Profile {
-  total: number;
+/** A walk along a polyline, from rest to rest. */
+interface Walk {
+  pts: Point[];
+  /** Distance to each point of `pts`, m. */
+  cum: number[];
   ds: number;
-  s: Float64Array;
+  /** Time from the start at each grid point, s. */
   tau: Float64Array;
 }
 
-/** The fastest walk of `total` m from rest to rest, at most `cap(s)` m/s at `s`, speeding up and slowing at `STRIDE`. */
-function profileOf(total: number, cap: (s: number) => number): Profile {
+/** The fastest walk along `points`, at most `cap(p)` m/s at `p`, speeding up and slowing at `STRIDE`. */
+function walkOf(points: Point[], cap: (p: Point) => number): Walk {
+  const pts: Point[] = [];
+  const cum: number[] = [];
+  for (const q of points) {
+    const a = pts[pts.length - 1];
+    const d = a === undefined ? 0 : Math.hypot(q.x - a.x, q.y - a.y);
+    if (a !== undefined && d <= EPS) continue;
+    cum.push((cum[cum.length - 1] ?? 0) + d);
+    pts.push(q);
+  }
+  const total = cum[cum.length - 1] ?? 0;
   const n = Math.max(2, Math.ceil(total / GRID));
   const ds = total / n;
-  const s = new Float64Array(n + 1);
+  const walk: Walk = { pts, cum, ds, tau: new Float64Array(n + 1) };
   const v2 = new Float64Array(n + 1);
-  for (let i = 0; i <= n; i++) {
-    s[i] = i * ds;
-    v2[i] = cap(i * ds) ** 2;
-  }
-  v2[0] = 0;
   for (let i = 1; i <= n; i++)
-    v2[i] = Math.min(v2[i] as number, (v2[i - 1] as number) + 2 * STRIDE * ds);
+    v2[i] = Math.min(
+      cap(pointAt(walk, i * ds)) ** 2,
+      (v2[i - 1] as number) + 2 * STRIDE * ds,
+    );
   v2[n] = 0;
   for (let i = n - 1; i >= 0; i--)
     v2[i] = Math.min(v2[i] as number, (v2[i + 1] as number) + 2 * STRIDE * ds);
-  const tau = new Float64Array(n + 1);
   for (let i = 0; i < n; i++) {
     const v = Math.sqrt(v2[i] as number) + Math.sqrt(v2[i + 1] as number);
-    tau[i + 1] = (tau[i] as number) + (v > 0 ? (2 * ds) / v : 0);
+    walk.tau[i + 1] = (walk.tau[i] as number) + (v > 0 ? (2 * ds) / v : 0);
   }
-  return { total, ds, s, tau };
+  return walk;
 }
 
-/** The time from the start to reaching `d`. */
-function timeTo(r: Profile, d: number): number {
-  if (r.total <= 0) return 0;
-  const u = Math.min(r.s.length - 1, Math.max(0, d / r.ds));
-  const i = Math.min(r.s.length - 2, Math.floor(u));
+const lengthOf = (w: Walk): number => w.cum[w.cum.length - 1] ?? 0;
+const durationOf = (w: Walk): number => w.tau[w.tau.length - 1] as number;
+
+/** The point `d` m along a walk. */
+function pointAt(w: Walk, d: number): Point {
+  const n = w.pts.length;
+  if (n === 1) return w.pts[0] as Point;
+  let seg = 0;
+  while (seg < n - 2 && d > (w.cum[seg + 1] as number)) seg++;
+  const a = w.pts[seg] as Point;
+  const b = w.pts[seg + 1] as Point;
+  const c = w.cum[seg] as number;
+  const u = Math.min(
+    1,
+    Math.max(0, (d - c) / ((w.cum[seg + 1] as number) - c)),
+  );
+  return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+}
+
+/** The time from the start of a walk to reaching `d` m along it. */
+function timeTo(w: Walk, d: number): number {
+  if (w.ds <= 0) return 0;
+  const last = w.tau.length - 1;
+  const u = Math.min(last, Math.max(0, d / w.ds));
+  const i = Math.min(last - 1, Math.floor(u));
   const f = u - i;
-  return (r.tau[i] as number) * (1 - f) + (r.tau[i + 1] as number) * f;
+  return (w.tau[i] as number) * (1 - f) + (w.tau[i + 1] as number) * f;
 }
 
-/** The distance reached `t` s after the start. */
-function distanceAt(r: Profile, t: number): number {
-  const last = r.tau.length - 1;
-  if (t <= 0 || r.total <= 0) return 0;
-  if (t >= (r.tau[last] as number)) return r.total;
+/** The distance along a walk reached `t` s after its start. */
+function distanceAt(w: Walk, t: number): number {
+  const last = w.tau.length - 1;
+  if (t <= 0 || w.ds <= 0) return 0;
+  if (t >= durationOf(w)) return w.ds * last;
   let lo = 0;
   let hi = last;
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1;
-    if ((r.tau[mid] as number) <= t) lo = mid;
+    if ((w.tau[mid] as number) <= t) lo = mid;
     else hi = mid;
   }
-  const t0 = r.tau[lo] as number;
-  const t1 = r.tau[hi] as number;
-  const s0 = r.s[lo] as number;
-  const s1 = r.s[hi] as number;
-  return t1 === t0 ? s0 : s0 + ((s1 - s0) * (t - t0)) / (t1 - t0);
+  const t0 = w.tau[lo] as number;
+  const t1 = w.tau[hi] as number;
+  return w.ds * (lo + (t1 > t0 ? (t - t0) / (t1 - t0) : 0));
 }
 
-/** The time of the end of a profile, s. */
-const durationOf = (r: Profile): number => r.tau[r.tau.length - 1] as number;
-
-/** A polyline route walked at full speed from rest to rest. */
-interface Route {
-  pts: Point[];
-  cum: number[];
-  prof: Profile;
+/** A seat or standing place off the aisle line, or the middle of the rear bench. */
+interface Place extends Point {
+  seat: Seat | null;
+  /** The part of the aisle it opens onto: from door `region` to the next door, or to the back. */
+  region: number;
+  stack: Stack;
 }
 
-function routeOf(points: Point[]): Route {
-  const pts: Point[] = [];
-  for (const q of points) {
-    const a = pts[pts.length - 1];
-    if (a === undefined || Math.hypot(q.x - a.x, q.y - a.y) > EPS) pts.push(q);
-  }
-  const cum = [0];
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1] as Point;
-    const b = pts[i] as Point;
-    cum.push((cum[i - 1] as number) + Math.hypot(b.x - a.x, b.y - a.y));
-  }
-  const total = cum[cum.length - 1] as number;
-  return { pts, cum, prof: profileOf(total, () => WALK) };
+/** The places on one side of a row, from the aisle inward: each is reached through those before it. */
+interface Stack {
+  x: number;
+  region: number;
+  places: Place[];
 }
 
-function pointAt(r: Route, d: number): Point {
-  const n = r.pts.length;
-  if (n === 1) return r.pts[0] as Point;
-  let seg = 0;
-  while (seg < n - 2 && d > (r.cum[seg + 1] as number)) seg++;
-  const a = r.pts[seg] as Point;
-  const b = r.pts[seg + 1] as Point;
-  const len = (r.cum[seg + 1] as number) - (r.cum[seg] as number);
-  const u =
-    len === 0
-      ? 0
-      : Math.min(1, Math.max(0, (d - (r.cum[seg] as number)) / len));
-  return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+/** Where a rider is between walks. */
+type Spot = Place | { x: number; y: number; stack: null };
+
+/** One walk of a rider, and when it starts, s. */
+interface Move {
+  walk: Walk;
+  start: number;
+  /** The heading they end at rest in. */
+  face: number;
 }
 
-/** A rider getting off once planned: the frames and times of each piece of their way out. */
-interface Plan {
-  i: number;
-  p: RiderSetup;
-  leg: AisleLeg;
-  /** Backward, from the lane point toward the row: the opposite of `leg.dir`. */
-  back: Direction;
-  lo: number;
-  hi: number;
-  /** When they start getting up, s. */
-  getUp: number;
-  side: Route;
-  out: Route;
-  /** When they leave the front of the waiting column for the door, s, and its frame (the first on `out`). */
-  leave: number;
-  leaveFrame: number;
-  /** Whether they wait in the empty half of a two-wide front (5.7), and from which frame it is empty for good. */
-  inB: boolean;
-  empty: number;
+/** A rider getting off or on: their walk between a spot aboard and the door, and when they are in the aisle. */
+export interface Trip {
+  rider: number;
+  off: boolean;
+  door: number;
+  /** When they cross the door's threshold, s. */
+  cross: number;
+  /** Where along the bus their aisle walk is: at the door's lane, and at their row. */
+  laneX: number;
+  row: number;
+  /** When they set out from their row or lane onto the aisle line, and when they have left it. */
+  from: number;
+  to: number;
 }
 
-interface Exit {
-  out: Route;
-  leave: number;
-  leaveFrame: number;
-  inB: boolean;
-  empty: number;
+interface Exit extends Trip {
+  spot: Spot;
+  walk: Walk;
+  start: number;
 }
 
-/** The tracks of `setup`'s riders from `-LEAD` to `end`, how long each waits in a door's well, s (0 if not getting off), and the aisle legs of riders getting off. */
+/** How a two-armed door orders its riders: by turns, or one arm (toward the front, -1, or the back, 1) entirely first. */
+type ArmOrder = 0 | -1 | 1;
+
+/** Merges a door's two arms, each already in order: by turns, or one arm entirely first. */
+function mergeArms<T>(left: T[], right: T[], order: ArmOrder): T[] {
+  if (order < 0) return [...left, ...right];
+  if (order > 0) return [...right, ...left];
+  const out: T[] = [];
+  const [a, b] = left.length >= right.length ? [left, right] : [right, left];
+  // Spread the shorter arm evenly through the longer.
+  let n = 0;
+  a.forEach((r, i) => {
+    out.push(r);
+    while (n < b.length && (n + 1) * a.length <= (i + 1) * b.length)
+      out.push(b[n++] as T);
+  });
+  return out;
+}
+
+const clamp = (v: number, lo: number, hi: number): number =>
+  Math.max(lo, Math.min(hi, v));
+
+/** The tracks of `setup`'s riders from `-LEAD` to `end`, each rider's trip through a door, and when the last of them settles, s. */
 export function planned(
   setup: Setup,
   end: number,
-): { tracks: Track[]; waits: number[]; legs: AisleLeg[] } {
-  const bus = setup.bus;
+): { tracks: Track[]; trips: Trip[]; settled: number } {
+  const { bus, scenario, riders } = setup;
   const W = bus.width;
-  const L = bus.length;
   const aisle = W / 2;
-  const t0 = -LEAD;
-  const frames = Math.round(-t0 / DT) + Math.ceil(end / DT) + 1;
-  const timeOf = (k: number): number => t0 + k * DT;
-  const stretches = stretchesOf(bus);
-  // Fact 1 of 5.1: opposite directions always pass, as no stretch is single-file.
-  for (const st of stretches)
-    if (classify(st.width) === "single")
-      throw new Error(
-        `single-file stretch at ${st.x0}..${st.x1} m, ${st.width} m wide`,
-      );
-  const stretchAt = (x: number): Stretch | undefined =>
-    stretches.find((s) => x >= s.x0 && x <= s.x1);
-
-  // Fact 2: speed depends only on position. A stayer on the aisle line in a squeeze stretch slows passers there;
-  // a stayer beside the aisle narrows its whole stretch to a squeeze.
-  const narrowed = new Set<Stretch>();
-  const zones: { x0: number; x1: number; factor: number }[] = [];
-  for (const p of setup.riders) {
-    if (p.kind !== "stay") continue;
-    const dy = Math.abs(p.home.y - aisle);
-    const st = stretchAt(p.home.x);
-    if (st === undefined) continue;
-    if (dy <= ON_LINE) {
-      if (classify(st.width) === "squeeze")
-        zones.push({
-          x0: p.home.x - 2 * HALF_DEPTH,
-          x1: p.home.x + 2 * HALF_DEPTH,
-          factor: speedFactor(st.width),
-        });
-    } else if (dy <= BESIDE) narrowed.add(st);
-  }
-  /** Whether a rider on the aisle line at `x` is squeezing past: in a squeeze stretch, or one a stayer narrows. */
-  const squeezed = (x: number): boolean => {
-    const st = stretchAt(x);
-    return (
-      st !== undefined && (classify(st.width) === "squeeze" || narrowed.has(st))
-    );
-  };
-  /** The share of `WALK` a rider on the aisle line at `x` can keep up. */
-  const factorAt = (x: number): number => {
-    const st = stretchAt(x);
-    let f = 1;
-    if (st !== undefined && classify(st.width) === "squeeze")
-      f = speedFactor(st.width);
-    else if (st !== undefined && narrowed.has(st)) f = SQUEEZE_MIN_SPEED;
-    for (const z of zones)
-      if (x >= z.x0 && x <= z.x1) f = Math.min(f, z.factor);
-    return f;
-  };
-
-  /**
-   * Where each door's waiting columns run, one per side of the door (5.7): column `2 * door + line`, line 0 the front half of the well.
-   * Each runs from its front by the door, down the door's line to the aisle, then along the aisle line on its own side,
-   * within the door's full-width stretch.
-   */
-  const doors = [...new Set(setup.lanes.map((l) => l.door))];
-  const columns = doors.flatMap((door) =>
-    [-1, 1].map((toward) => {
-      const front: Point = {
-        x: door.x + toward * COLUMN_OFFSET,
-        y: W - DOOR_CLEAR,
-      };
-      const st = stretchAt(front.x);
-      const stop = st === undefined ? front.x : toward > 0 ? st.x1 : st.x0;
-      return {
-        front,
-        toward,
-        /** Distance along the column from its front to the lane point on the aisle line, and to the column's far end. */
-        lanePoint: front.y - aisle,
-        far: front.y - aisle + Math.max(0, toward * (stop - front.x)),
-      };
-    }),
+  const doors: Door[] = bus.doors;
+  const nd = doors.length;
+  const D = dwellOf(scenario);
+  const lanesOf = doors.map((d) =>
+    setup.lanes.filter((l) => l.door === d).map((l) => l.laneX),
   );
-  /** The column of a rider getting off: their door's, on the front side if their row is at or in front of the door's centre. */
-  const columnOf = (p: RiderSetup): number => {
-    const door = setup.lanes[p.lane]?.door;
-    if (door === undefined) throw new Error(`no lane ${p.lane}`);
-    return 2 * doors.indexOf(door) + (p.home.x <= door.x + EPS ? 0 : 1);
+  /** The channel on a door's front (-1) or back (1) side; a front door only sends riders back. */
+  const laneFor = (d: number, side: -1 | 1): number => {
+    const xs = lanesOf[d] as number[];
+    return (side < 0 ? xs[0] : xs[xs.length - 1]) as number;
   };
-  /** The point `f` along a column, shifted `aside` toward the other side of the door in the well. */
-  const columnPoint = (column: number, f: number, aside = 0): Point => {
-    const c = columns[column];
-    if (c === undefined) throw new Error(`no column ${column}`);
-    if (f <= c.lanePoint)
-      return { x: c.front.x - c.toward * aside, y: c.front.y - f };
-    return { x: c.front.x + c.toward * (f - c.lanePoint), y: aisle };
-  };
-  /** Frames a rider in the well takes to close up one place in the column. */
-  const closeUp = Math.ceil(WAIT_SPACING / (WALK * DT) - EPS);
-
-  /** `w` is in the way of `v`: in its row, between it and the aisle, both off the aisle line (section 5.5). */
-  const inWay = (w: Point, v: Point): boolean =>
-    Math.abs(w.y - aisle) > ON_LINE &&
-    Math.abs(v.y - aisle) > ON_LINE &&
-    Math.abs(w.x - v.x) < 0.05 &&
-    (w.y - aisle) * (v.y - aisle) >= 0 &&
-    Math.abs(w.y - aisle) < Math.abs(v.y - aisle);
-
-  const roundT = (t: number): number => t0 + Math.round((t - t0) / DT) * DT;
-  const offs = setup.riders
-    .map((p, i) => ({ p, i, door: roundT(p.end) }))
-    .filter(({ p }) => p.kind === "off");
-  // The row-order precondition (setup rule 2 of 5.6): the rider in the way has a door time no later than the other's.
-  for (const a of offs)
-    for (const b of offs)
-      if (a !== b && inWay(a.p.home, b.p.home) && a.door > b.door + EPS)
-        throw new Error(
-          `rider ${a.i} is in the way of rider ${b.i} but goes through the door at ${a.door.toFixed(2)} s, after ${b.door.toFixed(2)} s`,
-        );
-  // The order of 5.3. Required: in each line the later door time first, then the deeper in the row, then the farther from the lane;
-  // and a rider in the way of another's place after them. Both go down (door time, depth, distance), so some rider is always ready.
-  // Preferred: the larger projected time within a walking direction, front-walkers first when both are ready.
-  const depth = (p: RiderSetup): number => Math.abs(p.home.y - aisle);
-  const fromLane = (o: { p: RiderSetup }): number =>
-    Math.abs(o.p.home.x - (setup.lanes[o.p.lane]?.laneX ?? o.p.home.x));
-  const before = (
-    a: { p: RiderSetup; door: number; i: number },
-    b: { p: RiderSetup; door: number; i: number },
-  ): boolean =>
-    a.door - b.door > EPS ||
-    (Math.abs(a.door - b.door) <= EPS &&
-      (depth(a.p) - depth(b.p) > EPS ||
-        (Math.abs(depth(a.p) - depth(b.p)) <= EPS &&
-          (fromLane(a) - fromLane(b) > EPS ||
-            (Math.abs(fromLane(a) - fromLane(b)) <= EPS && a.i < b.i)))));
-  const aisleEnds = [
-    Math.min(...stretches.map((st) => st.x0)),
-    Math.max(...stretches.map((st) => st.x1)),
-  ];
-  /** Whether a rider walks toward the front (-1) or the rear (1): by their leg, or by their line if their row is at their lane. */
-  const walks = (p: RiderSetup): 1 | -1 => {
-    const dx = (setup.lanes[p.lane]?.laneX ?? p.home.x) - p.home.x;
-    if (Math.abs(dx) > EPS) return dx > 0 ? 1 : -1;
-    return columnOf(p) % 2 === 0 ? 1 : -1;
-  };
-  /** When they would reach the end of the aisle they walk toward, walking on freely from their lane. */
-  const projected = (o: { p: RiderSetup; door: number }): number => {
-    const laneX = setup.lanes[o.p.lane]?.laneX ?? o.p.home.x;
-    const dir = walks(o.p);
-    const len = Math.max(
+  const regionOf = (x: number): number =>
+    Math.max(
       0,
-      dir * ((aisleEnds[dir > 0 ? 1 : 0] as number) - laneX),
+      doors.findLastIndex((d) => x >= d.x),
     );
-    const prof = profileOf(len, (u) => WALK * factorAt(laneX + dir * u));
-    return o.door + durationOf(prof);
+
+  // ---- Places ----
+  const stacks: Stack[] = [];
+  const onLine = (p: Point): boolean => Math.abs(p.y - aisle) < 0.01;
+  const spotsAll = standingSpots(bus);
+  /** Standing places on the aisle line itself. */
+  const lineSpots = spotsAll.filter(onLine);
+  const benchX = bus.seats.find(onLine)?.x;
+  const sideSpots: { p: Point; seat: Seat | null }[] = [
+    ...bus.seats.map((s) => ({ p: s, seat: s })),
+    ...spotsAll.filter((p) => !onLine(p)).map((p) => ({ p, seat: null })),
+  ];
+  sideSpots.sort(
+    (a, b) =>
+      Math.abs(a.p.y - aisle) - Math.abs(b.p.y - aisle) || a.p.y - b.p.y,
+  );
+  const places: Place[] = [];
+  for (const { p, seat } of sideSpots) {
+    let stack = stacks.find(
+      (s) =>
+        Math.abs(s.x - p.x) < SAME_ROW &&
+        // The rear bench is one stack, as its middle seat is in everyone's way.
+        (p.x === benchX ||
+          ((s.places[0] as Place).y - aisle) * (p.y - aisle) > 0),
+    );
+    if (stack === undefined) {
+      stack = { x: p.x, region: regionOf(p.x), places: [] };
+      stacks.push(stack);
+    }
+    const place: Place = {
+      x: p.x,
+      y: p.y,
+      seat,
+      region: stack.region,
+      stack,
+    };
+    stack.places.push(place);
+    places.push(place);
+  }
+  const isInner = (p: Place): boolean =>
+    p.seat === null && Math.abs(p.y - aisle) < INNER;
+  /** The standing place across the aisle line from an inner one, if there is one. */
+  const acrossOf = new Map<Place, Place>();
+  for (const p of places)
+    if (isInner(p)) {
+      const q = places.find(
+        (o) =>
+          o !== p &&
+          isInner(o) &&
+          o.x === p.x &&
+          (o.y - aisle) * (p.y - aisle) < 0,
+      );
+      if (q !== undefined) acrossOf.set(p, q);
+    }
+
+  // ---- Staging (5.6): where everyone is as the page opens ----
+  const holder = new Map<Place, number>();
+  /** Riders on the aisle line, and where. */
+  const line = new Map<number, number>();
+  const stays = (i: number | undefined): boolean =>
+    i !== undefined && riders[i]?.kind === "stay";
+  riders.forEach((r, i) => {
+    if (r.kind === "on") return;
+    const p = places.find((q) => q.x === r.home.x && q.y === r.home.y);
+    if (p === undefined) line.set(i, r.home.x);
+    else holder.set(p, i);
+  });
+  const put = (p: Place, i: number | undefined): void => {
+    if (i === undefined) holder.delete(p);
+    else holder.set(p, i);
   };
-  const proj = new Map(offs.map((o) => [o, projected(o)]));
-  const todo = new Set(offs);
-  const order: typeof offs = [];
-  while (todo.size > 0) {
-    const ready = [...todo].filter(
-      (o) =>
-        ![...todo].some(
-          (q) =>
-            q !== o &&
-            before(q, o) &&
-            (columnOf(q.p) === columnOf(o.p) || inWay(o.p.home, q.p.home)),
-        ),
+  /** Moves the riders who stay behind the others in their stack, each group keeping its order. */
+  const sortStack = (s: Stack): void => {
+    const who = s.places.map((p) => holder.get(p));
+    const sorted = [...who.filter((i) => !stays(i)), ...who.filter(stays)];
+    s.places.forEach((p, k) => put(p, sorted[k]));
+  };
+  stacks.forEach(sortStack);
+  /** The place in a stack the next rider who stays would take: the deepest not held by one. */
+  const nextStay = (s: Stack): Place | undefined =>
+    s.places.findLast((p) => !stays(holder.get(p)));
+  /** Whether a rider who stays at `p` would face another across the aisle line. */
+  const wouldFace = (p: Place): boolean => {
+    const q = acrossOf.get(p);
+    return q !== undefined && stays(holder.get(q));
+  };
+  /** The best place for one more rider who stays, near `x`: not facing another, then free, then nearest. */
+  const stayPlace = (
+    x: number,
+    ok: (s: Stack) => boolean,
+  ): Place | undefined => {
+    let best: Place | undefined;
+    let least = Infinity;
+    for (const s of stacks) {
+      if (!ok(s)) continue;
+      const p = nextStay(s);
+      if (p === undefined) continue;
+      const cost =
+        (wouldFace(p) ? 1000 : 0) +
+        (holder.has(p) ? 100 : 0) +
+        Math.abs(p.x - x);
+      if (cost < least) {
+        least = cost;
+        best = p;
+      }
+    }
+    return best;
+  };
+  // Riders who stay leave the line, trading places with a rider getting off if no place is free.
+  for (const [i, x] of line) {
+    if (!stays(i)) continue;
+    const p = stayPlace(x, () => true);
+    if (p === undefined) continue;
+    const other = holder.get(p);
+    line.delete(i);
+    holder.set(p, i);
+    if (other !== undefined) line.set(other, x);
+  }
+
+  // ---- Door counts and times (5.2) ----
+  const doorOf = (r: RiderSetup): number =>
+    doors.indexOf(setup.lanes[r.lane]?.door as Door);
+  const offCount = doors.map(
+    (_, d) => riders.filter((r) => r.kind === "off" && doorOf(r) === d).length,
+  );
+  const boarders = doors.map((_, d) =>
+    riders
+      .map((r, i) => ({ r, i }))
+      .filter(({ r }) => r.kind === "on" && doorOf(r) === d)
+      .sort((a, b) => a.r.start - b.r.start || a.r.lane - b.r.lane)
+      .map(({ i }) => i),
+  );
+  const onCount = boarders.map((b) => b.length);
+  const lastOff = doors.map((_, d) =>
+    Math.max(
+      0,
+      ...riders
+        .filter((r) => r.kind === "off" && doorOf(r) === d)
+        .map((r) => r.end),
+    ),
+  );
+  const offEvery = doors.map((d) => alightTime(scenario, d) / d.channels);
+  const onEvery = doors.map(
+    (d) => (boardTime(scenario.fare) + standeeSeconds(scenario)) / d.channels,
+  );
+  const frontOnly = scenario.fare.policy === "front";
+
+  // ---- Room in each region ----
+  /** Where a region's stretch of the aisle line starts and ends: the lanes on either side of it. */
+  const benchFront = (benchX ?? bus.length) - 0.45;
+  const spanOf = doors.map((_, r) => ({
+    lo: laneFor(r, 1),
+    hi: r + 1 < nd ? laneFor(r + 1, -1) : benchFront,
+  }));
+  /** Stops on the line, `GAP` apart and clear of both lanes. */
+  const stopsIn = spanOf.map(({ lo, hi }, r) =>
+    Math.max(0, Math.floor((hi - lo) / GAP + EPS) - (r + 1 < nd ? 1 : 0)),
+  );
+  const lineStays = [...line].filter(([i]) => stays(i)).map(([, x]) => x);
+  /** The `n` stops nearest a door's lane on the line, `GAP` apart, clear of riders who stay there. */
+  const stopsFrom = (d: number, side: -1 | 1, n: number): number[] => {
+    const out: number[] = [];
+    for (let k = 1; out.length < n; k++) {
+      const x = laneFor(d, side) + side * GAP * k;
+      if (lineStays.every((q) => Math.abs(q - x) >= BODY_WIDTH)) out.push(x);
+    }
+    return out;
+  };
+  const freeIn = (): number[] =>
+    doors.map(
+      (_, r) =>
+        places.filter((p) => p.region === r && !stays(holder.get(p))).length,
     );
-    const front = ready.filter((o) => walks(o.p) < 0);
-    const pool = front.length > 0 ? front : ready;
-    let pick = pool[0];
-    for (const o of pool)
+  const extraOff = stopsIn.map((n, r) =>
+    Math.max(0, n - lineStays.filter((x) => regionOf(x) === r).length),
+  );
+  // Boarders may also stop in the well, one in each channel.
+  const extraOn = extraOff.map(
+    (n, r) => n + (r === 0 ? (lanesOf[0]?.length ?? 1) : 1),
+  );
+  /** Whether `counts` riders per door fit in `room` per region, each door using the regions on either side of it. */
+  const fits = (counts: number[], room: number[]): boolean => {
+    let spare = 0;
+    for (let d = 0; d < nd; d++) {
+      const rest = Math.max(0, (counts[d] as number) - (d === 0 ? 0 : spare));
+      if (rest > (room[d] as number)) return false;
+      spare = (room[d] as number) - rest;
+    }
+    return true;
+  };
+  const roomy = (free: number[]): boolean => {
+    const on = free.map((m, r) => m + (extraOn[r] as number));
+    return (
+      fits(
+        offCount,
+        free.map((m, r) => m + (extraOff[r] as number)),
+      ) &&
+      (frontOnly
+        ? (onCount[0] ?? 0) <= on.reduce((a, b) => a + b, 0)
+        : fits(onCount, on))
+    );
+  };
+  const free0 = freeIn();
+  if (!roomy(free0)) {
+    // The nearest split of the riders who stay between regions that leaves every door its room (5.6, rule 3).
+    const caps = doors.map(
+      (_, r) => places.filter((p) => p.region === r).length,
+    );
+    const total = free0.reduce((a, b) => a + b, 0);
+    let best: number[] | undefined;
+    let least = Infinity;
+    const each = (r: number, left: number, acc: number[]): void => {
+      if (r === nd - 1) {
+        const m = [...acc, left];
+        if (left > (caps[r] as number)) return;
+        const moved = m.reduce(
+          (n, v, q) => n + Math.abs(v - (free0[q] as number)),
+          0,
+        );
+        if (moved < least && roomy(m)) {
+          least = moved;
+          best = m;
+        }
+        return;
+      }
+      for (let v = 0; v <= Math.min(left, caps[r] as number); v++)
+        each(r + 1, left - v, [...acc, v]);
+    };
+    each(0, total, []);
+    if (best === undefined)
+      throw new Error("no split of the riders who stay leaves every door room");
+    const want = best;
+    for (let now = freeIn(); ; now = freeIn()) {
+      const short = now.findIndex((v, r) => v < (want[r] as number));
+      if (short < 0) break;
+      const over = now.findIndex((v, r) => v > (want[r] as number));
+      // The rider who stays nearest the aisle in the region short of room, the one facing another first.
+      const from = stacks
+        .filter((s) => s.region === short)
+        .map((s) => s.places.find((p) => stays(holder.get(p))))
+        .filter((p) => p !== undefined)
+        .sort(
+          (a, b) =>
+            Number(wouldFace(b)) - Number(wouldFace(a)) ||
+            (short < over ? b.x - a.x : a.x - b.x),
+        )[0];
+      const to = from && stayPlace(from.x, (s) => s.region === over);
+      if (from === undefined || to === undefined)
+        throw new Error("nobody to move between regions");
+      const mover = holder.get(from) as number;
+      put(from, holder.get(to));
+      put(to, mover);
+    }
+  }
+  // At most one rider who stays stands beside the line in a row, where there is another place for the second.
+  for (const [p, q] of acrossOf) {
+    if (!stays(holder.get(p)) || !stays(holder.get(q))) continue;
+    const to = stayPlace(p.x, (s) => s.region === p.region);
+    if (to === undefined || wouldFace(to)) continue;
+    const mover = holder.get(p) as number;
+    put(p, holder.get(to));
+    put(to, mover);
+  }
+
+  // Riders getting off go to doors in order along the bus (5.3).
+  const offs = riders.map((r, i) => i).filter((i) => riders[i]?.kind === "off");
+  const placeOf = new Map<number, Place>();
+  for (const [p, i] of holder) placeOf.set(i, p);
+  const xOf = (i: number): number =>
+    placeOf.get(i)?.stack.x ?? (line.get(i) as number);
+  offs.sort((a, b) => xOf(a) - xOf(b) || a - b);
+  const exitDoor = new Map<number, number>();
+  {
+    let n = 0;
+    offCount.forEach((c, d) => {
+      for (const i of offs.slice(n, n + c)) exitDoor.set(i, d);
+      n += c;
+    });
+  }
+  /** Riders right beside another door's, who queue on the line if there is room, so the two don't step out together. */
+  const beside = new Set(
+    offs.filter((i) =>
+      offs.some(
+        (j) =>
+          (exitDoor.get(j) as number) > (exitDoor.get(i) as number) &&
+          placeOf.get(i)?.stack !== placeOf.get(j)?.stack &&
+          Math.abs(xOf(i) - xOf(j)) < MEET,
+      ),
+    ),
+  );
+  // Each door's riders on the line queue up to it; riders from past another door join them, or take a free place near their door.
+  const armOf = (d: number, x: number): -1 | 1 =>
+    d === 0 || x >= (doors[d] as Door).x ? 1 : -1;
+  const queues = new Map<string, number[]>();
+  const queueOf = (d: number, side: -1 | 1): number[] => {
+    const key = `${d}/${side}`;
+    const q = queues.get(key) ?? [];
+    queues.set(key, q);
+    return q;
+  };
+  const queuedIn = (r: number): number =>
+    queueOf(r, 1).length + (r + 1 < nd ? queueOf(r + 1, -1).length : 0);
+  /** How far from the door, along the line, riders who started there may stand. */
+  const homes = new Map<number, number>();
+  for (const i of offs) {
+    if (!line.has(i)) continue;
+    const d = exitDoor.get(i) as number;
+    const x = line.get(i) as number;
+    const side = armOf(d, x);
+    const r = side > 0 ? d : d - 1;
+    if (regionOf(x) !== r) continue;
+    queueOf(d, side).push(i);
+    homes.set(i, side * (Math.min(x, benchFront) - laneFor(d, side)));
+  }
+  for (const i of offs) {
+    const d = exitDoor.get(i) as number;
+    const x = xOf(i);
+    const side = armOf(d, x);
+    const r = side > 0 ? d : d - 1;
+    if (
+      regionOf(x) === r &&
+      (!beside.has(i) || queuedIn(r) >= (extraOff[r] as number) || line.has(i))
+    )
+      continue;
+    const old = placeOf.get(i);
+    if (queuedIn(r) < (extraOff[r] as number)) {
+      if (old !== undefined) holder.delete(old);
+      placeOf.delete(i);
+      line.set(i, x);
+      queueOf(d, side).push(i);
+      continue;
+    }
+    // The free place nearest the door that nobody else is in front of.
+    const at = laneFor(d, side);
+    const open = stacks
+      .filter((s) => s.region === r)
+      .map((s) => {
+        const first = s.places.findIndex((p) => holder.has(p));
+        return s.places[(first < 0 ? s.places.length : first) - 1];
+      })
+      .filter((p) => p !== undefined)
+      .sort((a, b) => Math.abs(a.x - at) - Math.abs(b.x - at))[0];
+    if (open === undefined) {
+      // Nobody else is in front of the first rider of these rows who stays: the two trade places.
+      const trade = stacks
+        .filter((s) => s.region === r && s !== old?.stack)
+        .map((s) => s.places.find((p) => holder.has(p)))
+        .filter((p) => p !== undefined && stays(holder.get(p)))
+        .sort(
+          (a, b) =>
+            Number(wouldFace(b as Place)) - Number(wouldFace(a as Place)) ||
+            Math.abs((a as Place).x - at) - Math.abs((b as Place).x - at),
+        )[0];
+      if (trade === undefined)
+        throw new Error(`no room near door ${d} for rider ${i}`);
+      const other = holder.get(trade) as number;
+      if (old === undefined) {
+        line.delete(i);
+        line.set(other, x);
+        lineStays.push(x);
+      } else {
+        put(old, other);
+        sortStack(old.stack);
+      }
+      holder.set(trade, i);
+      placeOf.clear();
+      for (const [p, j] of holder) placeOf.set(j, p);
+      continue;
+    }
+    if (old !== undefined) holder.delete(old);
+    line.delete(i);
+    holder.set(open, i);
+    placeOf.set(i, open);
+  }
+  for (const [key, q] of queues) {
+    const [d, side] = key.split("/").map(Number) as [number, -1 | 1];
+    q.sort(
+      (a, b) =>
+        side * ((line.get(a) as number) - (line.get(b) as number)) || a - b,
+    );
+    const at = laneFor(d, side);
+    const stops = stopsFrom(d, side, q.length);
+    // Everyone stays where they started on the line, unless their stop is nearer the door,
+    // or they are short of another door's rider beside them, who would step out into them, or of the rider behind.
+    let behind = Infinity;
+    for (let k = q.length - 1; k >= 0; k--) {
+      const i = q[k] as number;
+      const stop = side * ((stops[k] as number) - at);
+      let away = Math.min(homes.get(i) ?? stop, stop, behind - BODY_WIDTH);
+      for (const j of offs)
+        if (exitDoor.get(j) !== d && placeOf.has(j)) {
+          const next = side * (xOf(j) - at);
+          if (Math.abs(next - away) < BODY_WIDTH)
+            away = Math.min(away, next - BODY_WIDTH);
+        }
+      behind = away;
+      line.set(i, at + side * away);
+    }
+  }
+  const spotOf = (i: number): Spot =>
+    placeOf.get(i) ?? { x: line.get(i) as number, y: aisle, stack: null };
+
+  // Between two riders who stay on either side of the line, everyone walks sideways.
+  const narrow: number[] = [];
+  for (const [p, q] of acrossOf)
+    if (p.y < q.y && stays(holder.get(p)) && stays(holder.get(q)))
+      narrow.push(p.x);
+  for (const [i, x] of line) if (stays(i)) narrow.push(x);
+  const isNarrow = (p: Point): boolean =>
+    Math.abs(p.y - aisle) < 0.01 &&
+    narrow.some((x) => Math.abs(x - p.x) < 0.38);
+  const cap = (p: Point): number => (isNarrow(p) ? SIDEWAYS : WALK);
+
+  // ---- Where boarders go: how many each way, and which places (5.3) ----
+  const emptyIn = (r: number): Place[] =>
+    places.filter((p) => p.region === r && !stays(holder.get(p)));
+  const roomOn = doors.map(
+    (_, r) => emptyIn(r).length + (extraOn[r] as number),
+  );
+  /** Boarders each door sends toward the front. */
+  const leftOn = doors.map(() => 0);
+  if (!frontOnly)
+    for (let d = 1; d < nd; d++) {
+      const n = onCount[d] as number;
+      const before =
+        (roomOn[d - 1] as number) -
+        ((onCount[d - 1] as number) - (leftOn[d - 1] as number));
+      // What this door's own side must keep for the next door.
+      let later = 0;
+      for (let q = nd - 1; q > d; q--)
+        later = Math.max(
+          0,
+          (onCount[q] as number) + later - (roomOn[q] as number),
+        );
+      const least = Math.max(0, n + later - (roomOn[d] as number));
+      const emptyL = emptyIn(d - 1).length;
+      const free = Math.max(
+        0,
+        emptyL - ((onCount[d - 1] as number) - (leftOn[d - 1] as number)),
+      );
+      leftOn[d] = clamp(
+        Math.min(Math.round(n / 2), Math.max(least, free)),
+        Math.min(least, before),
+        Math.max(0, Math.min(n, before)),
+      );
+    }
+
+  interface Target {
+    spot: Spot;
+    /** 0 for a place beside the line, 1 for the second inner place of its row, 2 on the line, 3 in the well. */
+    tier: 0 | 1 | 2 | 3;
+    used: boolean;
+  }
+  /** Free places among `from` for each arm, `n` with the least `far`: seats first, and each stack from its deepest. */
+  const choose = (
+    from: Place[],
+    arms: { n: number; far: (p: Place) => number }[],
+  ): Place[] => {
+    const left = new Set(from);
+    const need = arms.map((a) => a.n);
+    const out: Place[] = [];
+    while (left.size > 0 && need.some((n) => n > 0)) {
+      // The arm with the most still to place picks next.
+      const k = need.indexOf(Math.max(...need));
+      const far = (arms[k] as { far: (p: Place) => number }).far;
+      let best: Place | undefined;
+      let least = Infinity;
+      for (const s of new Set([...left].map((p) => p.stack))) {
+        const p = s.places.findLast((q) => left.has(q)) as Place;
+        // Seats first, and the doors' ways in last.
+        const inWay = doors.some((d) => Math.abs(p.x - d.x) < d.w / 2 + 0.1);
+        const cost = (p.seat === null ? (inWay ? 150 : 100) : 0) + far(p);
+        if (cost < least) {
+          least = cost;
+          best = p;
+        }
+      }
+      if (best === undefined) break;
+      left.delete(best);
+      out.push(best);
+      need[k] = (need[k] as number) - 1;
+    }
+    return out;
+  };
+  /** Each door arm's targets, keyed `door/side`. */
+  const targets = new Map<string, Target[]>();
+  const taken = new Set<Place>();
+  /** Which arm's last boarder stops in each door's well; a one-channel door has room for one. */
+  const wells = new Map<number, -1 | 1>();
+  const asTargets = (
+    d: number,
+    side: -1 | 1,
+    chosen: Place[],
+    extra: number,
+  ): void => {
+    const list: Target[] = chosen.map((spot) => ({
+      spot,
+      tier: 0,
+      used: false,
+    }));
+    const at = laneFor(d, side);
+    let left = extra;
+    const well = (lanesOf[d]?.length ?? 1) > 1 || !wells.has(d);
+    if (left > 0 && well) wells.set(d, side);
+    for (const x of stopsFrom(d, side, Math.max(0, well ? extra - 1 : extra))) {
+      list.push({ spot: { x, y: aisle, stack: null }, tier: 2, used: false });
+      left--;
+    }
+    if (left > 0)
+      list.push({
+        spot: { x: at, y: W - WELL_STOP, stack: null },
+        tier: 3,
+        used: false,
+      });
+    targets.set(`${d}/${side}`, list);
+  };
+  if (frontOnly) {
+    const at = laneFor(0, 1);
+    const chosen = choose(
+      places.filter((p) => !stays(holder.get(p))),
+      [
+        {
+          n: onCount[0] ?? 0,
+          far: (p) => {
+            const here =
+              D -
+              LAST_ON -
+              ((onCount[0] ?? 0) - 1) * (onEvery[0] as number) +
+              (p.x - at) / WALK;
+            const late = doors.some((_, d) => {
+              if (d === 0) return false;
+              if (p.x > laneFor(d, -1) - GAP)
+                return here < (lastOff[d] as number);
+              const left = offs.filter(
+                (i) => exitDoor.get(i) === d && armOf(d, xOf(i)) < 0,
+              );
+              return (
+                here < left.length * (offEvery[d] as number) &&
+                left.some((i) => xOf(i) < p.x + GAP)
+              );
+            });
+            return Math.abs(p.x - at) + (late ? 200 : 0);
+          },
+        },
+      ],
+    );
+    for (const p of chosen) taken.add(p);
+    asTargets(0, 1, chosen, (onCount[0] ?? 0) - chosen.length);
+  } else
+    for (let r = 0; r < nd; r++) {
+      const fore = (onCount[r] as number) - (leftOn[r] as number);
+      const aft = r + 1 < nd ? (leftOn[r + 1] as number) : 0;
+      const chosen = choose(emptyIn(r), [
+        { n: fore, far: (p) => Math.abs(p.x - laneFor(r, 1)) },
+        { n: aft, far: (p) => Math.abs(p.x - laneFor(r + 1, -1)) },
+      ]).sort(
+        (a, b) =>
+          a.stack.x - b.stack.x ||
+          stacks.indexOf(a.stack) - stacks.indexOf(b.stack),
+      );
+      for (const p of chosen) taken.add(p);
+      const extra = fore + aft - chosen.length;
+      const extraFore = Math.min(
+        fore,
+        aft === 0 ? extra : Math.round((extra * fore) / (fore + aft)),
+      );
+      asTargets(r, 1, chosen.slice(0, fore - extraFore), extraFore);
+      if (r + 1 < nd)
+        asTargets(r + 1, -1, chosen.slice(fore - extraFore), extra - extraFore);
+    }
+  // The second of a row's two inner places fills last, as it narrows the way past.
+  for (const list of targets.values())
+    for (const t of list) {
+      const p = t.spot;
+      if (p.stack === null) continue;
+      const q = acrossOf.get(p);
+      if (
+        q !== undefined &&
+        (stays(holder.get(q)) || (taken.has(q) && p.y < q.y))
+      )
+        t.tier = 1;
+    }
+
+  // ---- Riders getting off (5.3): nearest first, evenly spaced, the last at the TCQSM's last exit ----
+  const reachOf = (d: number, side: -1 | 1): number =>
+    Math.max(
+      -Infinity,
+      ...(targets.get(`${d}/${side}`) ?? []).map((t) => side * t.spot.x),
+    ) * side;
+  const offArms = doors.map((_, d) => {
+    const mine = offs.filter((i) => exitDoor.get(i) === d);
+    const arm = (side: -1 | 1): number[] => {
+      const at = laneFor(d, side);
+      const key = (i: number): number =>
+        // Riders on the line go before those beside it, who would step out into them.
+        placeOf.has(i) ? 100 + side * (xOf(i) - at) : side * (xOf(i) - at);
+      return mine
+        .filter((i) => armOf(d, xOf(i)) === side)
+        .sort((a, b) => {
+          const k = key(a) - key(b);
+          if (Math.abs(k) > EPS) return k;
+          const p = placeOf.get(a);
+          const q = placeOf.get(b);
+          if (p === undefined || q === undefined) return a - b;
+          if (p.stack !== q.stack)
+            return stacks.indexOf(p.stack) - stacks.indexOf(q.stack);
+          return p.stack.places.indexOf(p) - q.stack.places.indexOf(q);
+        });
+    };
+    return { left: d === 0 ? [] : arm(-1), right: arm(1) };
+  });
+  /** Whether boarders from the door at one end of region `r` go where riders getting off by the other door start. */
+  const sharedBy = (r: number, on: number, off: number): boolean => {
+    const side: -1 | 1 = on === r ? 1 : -1;
+    const arm = side > 0 ? offArms[off]?.left : offArms[off]?.right;
+    const reach = reachOf(on, side);
+    return (arm ?? []).some((i) => side * (reach - xOf(i)) > -GAP);
+  };
+  const offOrder: ArmOrder[] = doors.map((_, d) => {
+    if (doors[d]?.channels === 1) return -1;
+    if (frontOnly) return 0;
+    if (d > 0 && sharedBy(d - 1, d - 1, d)) return -1;
+    if (d + 1 < nd && sharedBy(d, d + 1, d)) return 1;
+    return 0;
+  });
+  const onOrder: ArmOrder[] = doors.map((_, d) => {
+    if (frontOnly) return 0;
+    if (d + 1 < nd && sharedBy(d, d, d + 1)) return -1;
+    if (d > 0 && sharedBy(d - 1, d, d - 1)) return 1;
+    return 0;
+  });
+  const exitOrder = doors.map((_, d) => {
+    const { left, right } = offArms[d] as { left: number[]; right: number[] };
+    return mergeArms(left, right, offOrder[d] as ArmOrder);
+  });
+  const boardArms = doors.map((_, d) => {
+    const n = onCount[d] as number;
+    const l = leftOn[d] as number;
+    const out = mergeArms<-1 | 1>(
+      Array.from({ length: l }, () => -1 as const),
+      Array.from({ length: n - l }, () => 1 as const),
+      onOrder[d] as ArmOrder,
+    );
+    // A one-channel door's rider who stops in its well comes last.
+    const inWell = wells.get(d);
+    if (doors[d]?.channels === 1 && inWell !== undefined)
+      out.push(...out.splice(out.lastIndexOf(inWell), 1));
+    // The last rider off and the first one on come from different arms where they can, so each has their own channel.
+    const exiting = exitOrder[d] as number[];
+    const last = exiting[exiting.length - 1];
+    if (last === undefined || out.length === 0) return out;
+    const from = armOf(d, xOf(last));
+    if (out[0] !== from) return out;
+    const other = out.findIndex((s) => s !== from);
+    if (onOrder[d] === 0 && other > 0) out.unshift(...out.splice(other, 1));
+    else if (offOrder[d] === 0) {
+      const k = exiting.findLastIndex((i) => armOf(d, xOf(i)) !== from);
+      if (k >= 0) exiting.push(...exiting.splice(k, 1));
+    }
+    return out;
+  });
+
+  // Of a row's riders bound for different doors, the ones nearest the aisle take the turns that leave the row first.
+  for (const s of stacks) {
+    const mine = s.places
+      .map((p) => holder.get(p))
+      .filter((i) => i !== undefined)
+      .filter((i) => exitDoor.has(i));
+    if (new Set(mine.map((i) => exitDoor.get(i))).size < 2) continue;
+    const turns = mine
+      .map((i) => {
+        const d = exitDoor.get(i) as number;
+        const k = (exitOrder[d] as number[]).indexOf(i);
+        const away = Math.abs(s.x - laneFor(d, armOf(d, s.x)));
+        return {
+          d,
+          k,
+          leaves: (k + 1) * (offEvery[d] as number) - away / WALK,
+        };
+      })
+      .sort((a, b) => a.leaves - b.leaves);
+    mine.forEach((i, n) => {
+      const { d, k } = turns[n] as { d: number; k: number };
+      (exitOrder[d] as number[])[k] = i;
+      exitDoor.set(i, d);
+    });
+  }
+
+  // Two doors' riders whose rows meet at the cut don't step out together:
+  // the one who leaves first sets out sooner, and walks slower to cross at the same time.
+  const early = new Map<number, number>();
+  const leavesAt = (i: number): number => {
+    const d = exitDoor.get(i) as number;
+    const x = xOf(i);
+    return (
+      ((exitOrder[d] as number[]).indexOf(i) + 1) * (offEvery[d] as number) -
+      Math.abs(x - laneFor(d, armOf(d, x))) / WALK -
+      (early.get(i) ?? 0)
+    );
+  };
+  for (const i of offs)
+    for (const j of offs) {
+      if ((exitDoor.get(i) as number) >= (exitDoor.get(j) as number)) continue;
+      if (Math.abs(xOf(i) - xOf(j)) >= MEET) continue;
+      const gap = leavesAt(j) - leavesAt(i);
+      if (Math.abs(gap) >= CUT_APART) continue;
+      const first = gap >= 0 ? i : j;
+      early.set(first, (early.get(first) ?? 0) + CUT_APART - Math.abs(gap));
+    }
+
+  /** Which channel each arm's boarders use: their own side's, unless the last rider off is still leaving through it. */
+  const boardLane = (d: number, side: -1 | 1): number => {
+    const exiting = exitOrder[d] as number[];
+    const last = exiting[exiting.length - 1];
+    const ahead =
+      (onCount[d] as number) - 1 - (boardArms[d] ?? []).indexOf(side);
+    const start = D - LAST_ON - ahead * (onEvery[d] as number);
+    const shared =
+      last !== undefined &&
+      armOf(d, xOf(last)) === side &&
+      start < (lastOff[d] as number) + TURNAROUND;
+    return laneFor(d, shared ? (side > 0 ? -1 : 1) : side);
+  };
+
+  const moves: Move[][] = riders.map(() => []);
+  const exits: Exit[] = [];
+  const gone = new Map<number, number>();
+  doors.forEach((_, d) => {
+    const order = exitOrder[d] as number[];
+    const every = offEvery[d] as number;
+    order.forEach((i, k) => {
+      const r = riders[i] as RiderSetup;
+      const spot = spotOf(i);
+      const side = armOf(d, xOf(i));
+      const last = k === order.length - 1;
+      const slot = (k + 1) * every;
+      const cross = last ? (lastOff[d] as number) : slot;
+      const laneX = laneFor(d, side);
+      const awayLen = 1.4 + r.away;
+      const room =
+        side > 0 ? bus.length + BEHIND - RIDER_REACH - laneX : awayLen;
+      const curb: Point[] = [
+        { x: laneX, y: W },
+        { x: laneX, y: W + STEP_OUT },
+        {
+          x: laneX + side * awayLen * Math.min(1, room / awayLen),
+          y: W + STEP_OUT,
+        },
+      ];
+      const inside: Point[] = [
+        { x: spot.x, y: spot.y },
+        { x: spot.x, y: aisle },
+        { x: laneX, y: aisle },
+      ];
+      const toLane = Math.abs(spot.y - aisle) + Math.abs(spot.x - laneX);
+      const stop: Point = { x: laneX, y: W - WELL_STOP };
+      const along = Math.abs(spot.x - laneX);
+      // Slower only over the half nearer the door, so they are soon clear of the row.
+      const slowed = along / 2;
+      const slow = slowed / (slowed / WALK + (early.get(i) ?? 0));
+      const capOut = (p: Point): number =>
+        Math.abs(p.x - laneX) > EPS &&
+        Math.abs(p.x - laneX) < slowed &&
+        Math.abs(p.y - aisle) < 0.01
+          ? Math.min(cap(p), slow)
+          : cap(p);
+      const waitIn = walkOf([...inside, stop], capOut);
+      const wayOut = walkOf([stop, ...curb], cap);
+      // In step with the rider ahead, they would cross at `slot`; they stop in the well instead if their turn is later.
+      const arrive = slot - WELL_STOP / WALK + WALK / (2 * STRIDE);
+      const leave = cross - timeTo(wayOut, WELL_STOP);
+      let walk: Walk;
+      let start: number;
+      if (last && leave >= arrive + DT) {
+        walk = waitIn;
+        start = arrive - durationOf(waitIn);
+        moves[i]?.push(
+          { walk: waitIn, start, face: Math.PI / 2 },
+          { walk: wayOut, start: leave, face: Math.PI / 2 },
+        );
+        gone.set(i, leave + durationOf(wayOut));
+      } else {
+        walk = walkOf([...inside, ...curb], capOut);
+        start = cross - timeTo(walk, toLane + W - aisle);
+        moves[i]?.push({ walk, start, face: Math.PI / 2 });
+        gone.set(i, start + durationOf(walk));
+      }
+      exits.push({
+        rider: i,
+        off: true,
+        door: d,
+        cross,
+        laneX,
+        row: spot.x,
+        from: start,
+        to: start + timeTo(walk, toLane),
+        spot,
+        walk,
+        start,
+      });
+    });
+  });
+
+  // ---- Riders getting on (5.3): farthest first, among places the riders getting off have cleared ----
+  /** When a rider getting off, `e`, passes `x` on the aisle line. */
+  const exitAt = (e: Exit, x: number): number =>
+    e.start +
+    timeTo(e.walk, Math.abs(e.spot.y - aisle) + Math.abs(x - e.spot.x));
+  interface Boarding extends Trip {
+    spot: Spot;
+    /** When they stop at `spot`. */
+    settled: number;
+    tier: Target["tier"];
+    /** Where on the line they wait for their row, and until when. */
+    hold: { x: number; until: number } | null;
+  }
+  const boardings: Boarding[] = [];
+  /** Arms whose boarders found no place clear, and stop on the line from then on. */
+  const queueing = new Set<string>();
+  const queue = doors.flatMap((_, d) =>
+    (boarders[d] as number[]).map((rider, k) => ({
+      rider,
+      d,
+      side: boardArms[d]?.[k] as -1 | 1,
+      after: (boardArms[d] ?? [])
+        .slice(k + 1)
+        .filter((s) => s === boardArms[d]?.[k]).length,
+      last: k === (onCount[d] as number) - 1,
+      cross:
+        D - LAST_ON - ((onCount[d] as number) - 1 - k) * (onEvery[d] as number),
+    })),
+  );
+  queue.sort((a, b) => a.cross - b.cross || a.d - b.d);
+  const traded = new Set<number>();
+  /** Boarders back in their own arm's channel, clear by then, rather than waiting in the other's well. */
+  const ownLane = new Set<number>();
+  for (let n = 0; n < queue.length; n++) {
+    const turn = queue[n] as (typeof queue)[number];
+    const { rider, d, side, after, last, cross } = turn;
+    const r = riders[rider] as RiderSetup;
+    let laneX = ownLane.has(rider) ? laneFor(d, side) : boardLane(d, side);
+    const front = r.queue[0] as Point;
+    const outside: Point[] = [
+      front,
+      { x: front.x, y: Math.min(front.y, W + 0.55) },
+      { x: laneX, y: W + 0.4 },
+    ];
+    const lengthTo = (pts: Point[]): number =>
+      pts.reduce((n, q, j) => {
+        const p = pts[j - 1] ?? q;
+        return n + Math.hypot(q.x - p.x, q.y - p.y);
+      }, 0.4);
+    let toDoor = lengthTo(outside);
+    const list = targets.get(`${d}/${side}`) ?? [];
+    // Where another arm shares a row, whoever comes first takes its deepest place.
+    for (const o of targets.values())
+      if (o !== list)
+        for (const q of o)
+          for (const t of list) {
+            const s = t.spot.stack;
+            if (t.used || q.used || s === null || q.spot.stack !== s) continue;
+            if (s.places.indexOf(q.spot) <= s.places.indexOf(t.spot)) continue;
+            [t.spot, q.spot] = [q.spot, t.spot];
+            [t.tier, q.tier] = [q.tier, t.tier];
+          }
+    /** When they would be `x` along the aisle line, at full speed or slower. */
+    const at = (x: number): number =>
+      cross + (W - aisle) / WALK + Math.abs(x - laneX) / WALK;
+    /** The riders getting off who would still be in the way of a boarder going to `t`, straight there or after a wait. */
+    const blockers = (t: Target, waits: boolean): Exit[] => {
+      const { spot } = t;
+      const lo = Math.min(laneX, spot.x);
+      const hi = Math.max(laneX, spot.x);
+      return exits.filter((e) => {
+        const a = Math.max(lo - GAP, Math.min(e.laneX, e.row));
+        const b = Math.min(hi + GAP, Math.max(e.laneX, e.row));
+        if (a > b) return false;
+        // Where the boarder comes to the stretch they share, and where the rider getting off leaves it.
+        const enter = clamp(side > 0 ? a : b, lo, hi);
+        const leaveX = e.laneX > e.row ? b : a;
+        if (
+          exitAt(e, leaveX) + (leaveX === e.laneX ? OFF_LINE : 0) <=
+          at(enter)
+        )
+          return false;
+        // Or the boarder is in their place, out of the way, before the other sets out.
+        const done = at(spot.x) + Math.abs(spot.y - aisle) / WALK + 0.6;
+        return !(
+          !waits &&
+          t.tier < 2 &&
+          e.spot.stack !== spot.stack &&
+          e.start - 0.3 >= done
+        );
+      });
+    };
+    /** Targets whose way is blocked where they step out of the well, so they wait in it. */
+    const inWell = new Set<Target>();
+    /** When a place is clear to walk to: 0 if on arriving, later if another door's boarder must settle first, or never. */
+    const clearAt = (t: Target): number => {
+      let wait = 0;
+      const { spot } = t;
+      if (spot.stack !== null) {
+        const depth = spot.stack.places.indexOf(spot);
+        // Deeper places of the row fill first.
+        for (const q of list)
+          if (
+            !q.used &&
+            q.spot.stack === spot.stack &&
+            spot.stack.places.indexOf(q.spot) > depth
+          )
+            return Infinity;
+        for (const b of boardings)
+          if (b.spot.stack === spot.stack && b.settled > at(spot.x) + 0.3)
+            wait = Math.max(wait, b.settled);
+      }
+      if (t.tier === 3) return wait;
+      if (blockers(t, false).length > 0) return Infinity;
+      // Behind riders of their own arm who are waiting for their row.
+      for (const b of boardings)
+        if (
+          b.hold !== null &&
+          b.door === d &&
+          side * (b.row - b.laneX) > 0 &&
+          side * (spot.x - b.hold.x) > -GAP &&
+          at(side * Math.min(side * spot.x, side * b.hold.x)) <
+            b.hold.until + 0.7
+        )
+          wait = Math.max(wait, b.hold.until + 0.8);
+      // Two arms meeting, at a row or a door's lane: not while the other door's boarder is there.
+      for (const b of boardings) {
+        if (b.door === d || b.tier === 3) continue;
+        const from = Math.min(b.row, b.laneX) - MEET;
+        const to = Math.max(b.row, b.laneX) + MEET;
+        const meets = (x: number): boolean => x > from && x < to;
+        if (!meets(laneX) && !meets(spot.x)) continue;
+        const comes = meets(laneX) ? at(laneX) - 0.4 : at(spot.x);
+        const goes = meets(spot.x)
+          ? at(spot.x) + Math.abs(spot.y - aisle) / WALK + 0.6
+          : at(laneX) + 0.6;
+        const lo = Math.min(laneX, spot.x) - MEET;
+        const hi = Math.max(laneX, spot.x) + MEET;
+        // They are near from when they step out of the well, or only once they come to their row.
+        const near =
+          b.laneX > lo && b.laneX < hi
+            ? b.from - 0.3
+            : b.settled - Math.abs(b.spot.y - aisle) / WALK - 0.9;
+        if (comes >= b.settled || goes <= near) continue;
+        wait = Math.max(wait, b.settled);
+        if (meets(laneX)) inWell.add(t);
+      }
+      return wait;
+    };
+    let pick: Target | undefined;
+    let until = Infinity;
+    for (const t of list) {
+      if (t.used || (t.tier === 3 && after > 0)) continue;
+      const c = clearAt(t);
+      if (c === Infinity) continue;
       if (
         pick === undefined ||
-        (proj.get(o) as number) - (proj.get(pick) as number) > EPS ||
-        (Math.abs((proj.get(o) as number) - (proj.get(pick) as number)) <=
-          EPS &&
-          before(o, pick))
-      )
-        pick = o;
-    if (pick === undefined) throw new Error("no rider ready to plan");
-    todo.delete(pick);
-    order.push(pick);
-  }
-
-  const plans: Plan[] = [];
-  /** Where planned rider `o` blocks, backward, at frame `k`: their lane point while in the well, their position while walking, and no limit (`null`) once at their row. */
-  const backBlock = (o: Plan, k: number): number | null => {
-    if (k > o.leg.arrive) return o.leg.laneX;
-    if (k < o.leg.up) return null;
-    return o.leg.x[k - o.leg.up] as number;
-  };
-
-  /** A rider's way from `start` through the door and along the curb, timed to be at the door at the door time. */
-  const exitFrom = (p: RiderSetup, door: number, start: Point) => {
-    const laneX = setup.lanes[p.lane]?.laneX ?? p.home.x;
-    const awayLen = 1.4 + p.away;
-    const room = p.side > 0 ? L + BEHIND - RIDER_REACH - laneX : awayLen;
-    const reach = Math.min(1, room / awayLen);
-    const out = routeOf([
-      start,
-      { x: laneX, y: W },
-      { x: laneX, y: W + STEP_OUT },
-      { x: laneX + p.side * awayLen * reach, y: W + STEP_OUT },
-    ]);
-    const leave =
-      door - timeTo(out.prof, Math.hypot(start.x - laneX, W - start.y));
-    return { out, leave, leaveFrame: Math.ceil((leave - t0) / DT - EPS) };
-  };
-  /** Whether a rider's lane is the other side's channel of their column's door (helping, 5.6). */
-  const helped = (p: RiderSetup): boolean => {
-    const lane = setup.lanes[p.lane];
-    const col = columns[columnOf(p)];
-    return (
-      lane !== undefined &&
-      col !== undefined &&
-      (lane.laneX - lane.door.x) * col.toward < -EPS
-    );
-  };
-  /** Frames to sidestep from one place of a two-wide front to the other. */
-  const shiftFrames = Math.ceil((2 * COLUMN_OFFSET) / (WALK * DT) - EPS);
-  // Their own channel's way, from their column's front, for every rider; a helped rider's is replaced below.
-  const exits = new Map<RiderSetup, Exit>();
-  for (const { p, door } of offs) {
-    const col = columns[columnOf(p)] as (typeof columns)[number];
-    exits.set(p, {
-      ...exitFrom(p, door, col.front),
-      inB: false,
-      empty: -Infinity,
-    });
-  }
-  // From the moment the other side's line is empty for good (its last rider has left), a column's front is two wide (5.7):
-  // a helped rider whose way from the empty place (the other side's front) starts a sidestep after that stands there.
-  const lastLeave = new Map<number, number>();
-  for (const { p } of offs) {
-    const c = columnOf(p);
-    lastLeave.set(
-      c,
-      Math.max(
-        lastLeave.get(c) ?? -Infinity,
-        (exits.get(p) as Exit).leaveFrame,
-      ),
-    );
-  }
-  for (const { p, door } of offs) {
-    if (!helped(p)) continue;
-    const c = columnOf(p);
-    const empty = lastLeave.get(c ^ 1) ?? -Infinity;
-    const col = columns[c as number] as (typeof columns)[number];
-    const spot = {
-      x: col.front.x - col.toward * 2 * COLUMN_OFFSET,
-      y: col.front.y,
-    };
-    const e = exitFrom(p, door, spot);
-    if (e.leaveFrame >= empty + shiftFrames)
-      exits.set(p, { ...e, inB: true, empty });
-  }
-
-  for (const { p, i } of order) {
-    const lane = setup.lanes[p.lane];
-    const colId = columnOf(p);
-    const col = columns[colId];
-    if (lane === undefined || col === undefined)
-      throw new Error(`no lane ${p.lane}`);
-    const laneX = lane.laneX;
-    const row = p.home.x;
-    const dx = laneX - row;
-    const dir: Direction = Math.abs(dx) <= EPS ? 0 : dx > 0 ? 1 : -1;
-    const back = -dir as Direction;
-    const S = Math.abs(dx);
-    const lo = Math.min(row, laneX);
-    const hi = Math.max(row, laneX);
-
-    // From their place at the front of the column through the door and along the curb, timed to be at the door at the door time.
-    const { out, leave, leaveFrame, inB } = exits.get(p) as Exit;
-
-    // The latest frame they can reach their lane point: in time to walk up the column to its front before they leave,
-    // no later than any later rider of their channel (arriving in order),
-    // and early enough to be out of their row before anyone they are in the way of gets up (leaving a row in order).
-    // The last holds without a search because a clamped walk is never shorter than the free walk (`free` frames):
-    // each frame the walker gets at most as far as the free profile goes from where it is.
-    const aisleProf = profileOf(S, (u) => WALK * factorAt(row + dir * (S - u)));
-    // `u` is measured backward, from the lane point toward the row, where the row end is `S`.
-    const G = (u: number): number =>
-      Math.min(S, distanceAt(aisleProf, timeTo(aisleProf, u) + DT));
-    let free = 0;
-    for (let u = 0; u < S - EPS; u = G(u)) free++;
-    let cap =
-      leaveFrame -
-      1 -
-      Math.ceil(
-        Math.hypot(col.lanePoint, inB ? 2 * COLUMN_OFFSET : 0) / (WALK * DT) -
-          EPS,
-      );
-    for (const o of plans) {
-      if (columnOf(o.p) === colId) cap = Math.min(cap, o.leg.arrive);
-      if (inWay(p.home, o.p.home))
-        cap = Math.min(cap, Math.floor((o.getUp - t0) / DT + EPS) + free);
-    }
-
-    // Leaders: planned riders going the same way, or with a leg of zero length, whose legs overlap within `GAP`.
-    const leaders = plans.filter(
-      (o) =>
-        (dir === 0 || o.back === 0 || o.back === back) &&
-        o.lo <= hi + GAP &&
-        o.hi >= lo - GAP,
-    );
-    // Backward, a rider is behind each leader by `GAP` in the direction from its lane point toward its row,
-    // so read forward it is ahead of them, as it goes through the door first.
-    /** How far from the lane point toward the row, m, the rider may be at frame `k`; negative means wait in the well. */
-    const boundAt = (k: number): number => {
-      let b = Infinity;
-      for (const o of leaders) {
-        const x = backBlock(o, k);
-        if (x === null) continue;
-        if (dir !== 0) b = Math.min(b, back * (x - laneX) - GAP);
-        else if (o.back !== 0) b = Math.min(b, o.back * (x - laneX) - GAP);
-        // Two legs of zero length within `GAP` of each other: wait until the other is done.
-        else b = -1;
+        c < until ||
+        (c === until &&
+          (t.tier < pick.tier ||
+            (t.tier === pick.tier && side * (t.spot.x - pick.spot.x) > 0)))
+      ) {
+        pick = t;
+        until = c;
       }
-      return b;
-    };
-
-    let k = cap;
-    while (boundAt(k) < 0) k--;
-    const arrive = k;
-    const xs: number[] = [laneX];
-    let u = 0;
-    let v = 0;
-    while (u < S - EPS) {
-      k--;
-      const b = boundAt(k);
-      let next = Math.min(
-        G(u),
-        u + (v + STRIDE * DT) * DT,
-        u + DT * Math.sqrt(2 * STRIDE * Math.max(0, b - u)),
-        b,
-      );
-      next = Math.max(u, next >= S - EPS ? S : next);
-      v = (next - u) / DT;
-      u = next;
-      xs.push(laneX + back * u);
-    }
-    const up = k;
-    xs.reverse();
-    const side = routeOf([p.home, { x: row, y: aisle }]);
-    const leg: AisleLeg = {
-      rider: i,
-      lane: p.lane,
-      dir,
-      row,
-      laneX,
-      up,
-      arrive,
-      x: Float64Array.from(xs),
-    };
-    plans.push({
-      i,
-      p,
-      leg,
-      back,
-      lo,
-      hi,
-      getUp: timeOf(up) - durationOf(side.prof),
-      side,
-      out,
-      leave,
-      leaveFrame,
-      inB,
-      empty: (exits.get(p) as Exit).empty,
-    });
-  }
-
-  // Each column's queues: a waiter's place is the number of riders in their queue who arrived before them
-  // and have not yet left, which, as they arrive in door order, are those with earlier leaving times still there.
-  // One queue per column (the front on its own side's channel), plus the empty half of the front once the other side is empty (5.7).
-  const queueOf = (o: Plan): number => 2 * columnOf(o.p) + (o.inB ? 1 : 0);
-  const byQueue = new Map<number, Plan[]>();
-  for (const o of plans) {
-    const list = byQueue.get(queueOf(o)) ?? [];
-    list.push(o);
-    byQueue.set(queueOf(o), list);
-  }
-  for (const list of byQueue.values()) {
-    list.sort((a, b) => a.leaveFrame - b.leaveFrame);
-    for (let n = 1; n < list.length; n++) {
-      const a = list[n - 1] as Plan;
-      const b = list[n] as Plan;
-      if (b.leaveFrame - a.leaveFrame <= closeUp)
-        throw new Error(
-          `riders ${a.i} and ${b.i} leave column ${columnOf(a.p)} ${((b.leaveFrame - a.leaveFrame) * DT).toFixed(2)} s apart, too soon to close up`,
-        );
-    }
-  }
-  /** The riders of column `colId` who leave before frame `leaveFrame`, in the queue of a waiter at frame `k` (in the empty half if `inB` and `k >= empty`). */
-  const waitingAhead = (o: Plan, k: number): number => {
-    const inHalf = o.inB && k >= o.empty;
-    let n = 0;
-    for (const a of plans)
-      if (
-        columnOf(a.p) === columnOf(o.p) &&
-        a.leaveFrame < o.leaveFrame &&
-        a.leaveFrame > k &&
-        (inHalf ? a.inB : !a.inB || k < a.empty)
-      )
-        n++;
-    return n;
-  };
-
-  const tracks: Track[] = setup.riders.map((p) => ({
-    kind: p.kind,
-    start: p.start,
-    x: new Float32Array(frames).fill(p.home.x),
-    y: new Float32Array(frames).fill(p.home.y),
-    heading: new Float32Array(frames).fill(p.heading),
-    opacity: new Float32Array(frames).fill(1),
-  }));
-  const waits = setup.riders.map(() => 0);
-
-  for (const o of plans) {
-    const { p, leg, side, out, leave, leaveFrame } = o;
-    const colId = columnOf(p);
-    const col = columns[colId];
-    if (col === undefined) throw new Error(`no column ${colId}`);
-    // Distance along the column from its front, and sideways toward the empty half, on each frame from arriving to leaving.
-    const inWell = new Float64Array(leaveFrame - leg.arrive);
-    const aside = new Float64Array(leaveFrame - leg.arrive);
-    const half = 2 * COLUMN_OFFSET;
-    let f = col.lanePoint;
-    let d = 0;
-    if (inWell.length > 0) inWell[0] = f;
-    for (let k = leg.arrive + 1; k < leaveFrame; k++) {
-      const inHalf = o.inB && k >= o.empty;
-      const slot = waitingAhead(o, k);
-      const target = slot * WAIT_SPACING;
-      if (target > col.far + EPS)
-        throw new Error(
-          `column ${colId} has no place ${slot} for rider ${o.i}`,
-        );
-      const goalD = inHalf ? half : 0;
-      const dist = Math.hypot(target - f, goalD - d);
-      const step = WALK * DT;
-      if (dist <= step) {
-        f = target;
-        d = goalD;
-      } else {
-        f += ((target - f) * step) / dist;
-        d += ((goalD - d) * step) / dist;
-      }
-      inWell[k - leg.arrive] = f;
-      aside[k - leg.arrive] = d;
     }
     if (
-      inWell.length > 0 &&
-      ((inWell[inWell.length - 1] as number) > EPS ||
-        Math.abs((aside[aside.length - 1] as number) - (o.inB ? half : 0)) >
-          EPS)
-    )
-      throw new Error(
-        `rider ${o.i} is not at the front of column ${colId} by ${leave.toFixed(2)} s`,
-      );
-    waits[o.i] = Math.max(0, leave - timeOf(leg.arrive) - col.lanePoint / WALK);
-
-    const outT = durationOf(out.prof);
-    const getUp = o.getUp;
-    const posAt = (k: number): { q: Point; aisleX: number | null } => {
-      const t = timeOf(k);
-      if (k >= leaveFrame)
-        return {
-          q: pointAt(out, distanceAt(out.prof, t - leave)),
-          aisleX: null,
-        };
-      if (k > leg.arrive)
-        return {
-          q: columnPoint(
-            colId,
-            inWell[k - leg.arrive] as number,
-            aside[k - leg.arrive] as number,
-          ),
-          aisleX: null,
-        };
-      if (k >= leg.up) {
-        const x = leg.x[k - leg.up] as number;
-        return { q: { x, y: aisle }, aisleX: x };
+      pick !== undefined &&
+      inWell.has(pick) &&
+      laneX !== laneFor(d, side) &&
+      cross >= (lastOff[d] as number) + TURNAROUND
+    ) {
+      ownLane.add(rider);
+      n--;
+      continue;
+    }
+    // At a one-channel door, someone who would have to wait lets the next boarder go first, if that one goes the other way.
+    if (
+      lanesOf[d]?.length === 1 &&
+      until > at(laneX) + 0.5 &&
+      !traded.has(rider)
+    ) {
+      const next = queue.find((q, m) => m > n && q.d === d);
+      if (
+        next !== undefined &&
+        next.side !== side &&
+        !(next.last && wells.get(d) === next.side)
+      ) {
+        traded.add(rider);
+        [turn.side, next.side] = [next.side, turn.side];
+        [turn.after, next.after] = [next.after, turn.after];
+        n--;
+        continue;
       }
-      if (t > getUp)
-        return {
-          q: pointAt(side, distanceAt(side.prof, t - getUp)),
-          aisleX: null,
-        };
-      return { q: p.home, aisleX: null };
-    };
+    }
+    /** How far along the line they may go before their place is clear, m from the lane. */
+    let limit = Infinity;
+    if (pick === undefined && frontOnly) {
+      // Everywhere left is past another door still letting riders off: they wait short of it for the farthest place.
+      for (const t of list)
+        if (
+          !t.used &&
+          t.tier < 2 &&
+          (pick === undefined ||
+            t.tier < pick.tier ||
+            (t.tier === pick.tier && t.spot.x > pick.spot.x))
+        )
+          pick = t;
+      if (pick !== undefined) {
+        const inWay = blockers(pick, true);
+        until = Math.max(
+          0,
+          ...inWay.map((e) => exitAt(e, e.laneX) + OFF_LINE + 0.3),
+        );
+        for (const b of boardings)
+          if (b.hold !== null) until = Math.max(until, b.hold.until + 0.8);
+        limit = Math.min(...inWay.map((e) => e.laneX)) - laneX - GAP;
+      }
+    }
+    const key = `${d}/${side}`;
+    if (pick === undefined || queueing.has(key)) {
+      queueing.add(key);
+      const x = laneFor(d, side) + side * GAP * after;
+      pick = {
+        spot: {
+          x: after > 0 ? x : laneX,
+          y: after > 0 ? aisle : W - WELL_STOP,
+          stack: null,
+        },
+        tier: after > 0 ? 2 : 3,
+        used: true,
+      };
+      until = clearAt(pick);
+    }
+    if (until === Infinity && pick.tier === 2) {
+      // Their stop is right behind someone still getting off by the next door: they step up to it once that rider has left.
+      const { x } = pick.spot;
+      const by = Math.max(
+        ...exits
+          .filter((e) => side * (x + side * GAP - e.laneX) > 0)
+          .map((e) => exitAt(e, e.laneX) + OFF_LINE),
+      );
+      if (by - at(x) < (onEvery[d] as number)) until = by + 0.3;
+    }
+    if (until === Infinity)
+      throw new Error(
+        `no place is clear for rider ${rider}, boarding at door ${d} at ${cross.toFixed(2)} s`,
+      );
+    pick.used = true;
+    // The last one on needn't go farther than the well.
+    if (pick.tier === 2 && last)
+      pick = {
+        spot: { x: laneX, y: W - WELL_STOP, stack: null },
+        tier: 3,
+        used: true,
+      };
+    if (pick.tier === 3 && cross >= (lastOff[d] as number) + TURNAROUND) {
+      // They stop in their arm's own channel.
+      laneX = laneFor(d, side);
+      (outside[2] as Point).x = laneX;
+      toDoor = lengthTo(outside);
+    }
+    if (pick.tier === 3 && laneX !== laneFor(d, side)) {
+      // In through the other channel, and across to stand in their own.
+      pick = {
+        spot: { x: laneFor(d, side), y: W - WELL_STOP, stack: null },
+        tier: 3,
+        used: true,
+      };
+    }
+    const { spot } = pick;
+    const way: Point[] =
+      pick.tier === 3
+        ? [...outside, { x: laneX, y: W }, { x: spot.x, y: spot.y }]
+        : [
+            ...outside,
+            { x: laneX, y: aisle },
+            { x: spot.x, y: aisle },
+            { x: spot.x, y: spot.y },
+          ];
+    let walk = walkOf(way, cap);
+    let start = cross - timeTo(walk, toDoor);
+    const from = start + timeTo(walk, toDoor + W - aisle);
+    let hold: Boarding["hold"] = null;
+    if (until > 0) {
+      // Short of the row until the other door's boarder is in their place.
+      const gap = side * (spot.x - laneX);
+      const back = Math.min(GAP, Math.max(gap - BODY_WIDTH, MEET));
+      // Behind anyone of their own arm still waiting.
+      let stop = Math.min(limit, Math.max(0, gap - back));
+      for (const b of boardings)
+        if (b.hold !== null && b.door === d && side * (b.row - b.laneX) > 0)
+          if (b.hold.until + 0.7 > at(b.hold.x))
+            stop = Math.min(stop, side * (b.hold.x - laneX) - GAP);
+      // In the well if the row is right by it, unless someone comes in behind them before they go.
+      const next = queue.find(
+        (q, m) => m > n && q.d === d && boardLane(d, q.side) === laneX,
+      );
+      const near =
+        stop < 0 ||
+        inWell.has(pick) ||
+        (gap < MEET + BODY_WIDTH &&
+          (next === undefined || until <= next.cross + 0.6));
+      const short: Point = near
+        ? { x: laneX, y: W - WELL_STOP }
+        : { x: laneX + side * stop, y: aisle };
+      if (!near) hold = { x: short.x, until: until - 0.3 };
+      const first = walkOf(
+        near
+          ? [...outside, short]
+          : [...outside, { x: laneX, y: aisle }, short],
+        cap,
+      );
+      start = cross - timeTo(first, toDoor);
+      moves[rider]?.push({ walk: first, start, face: side > 0 ? 0 : Math.PI });
+      walk = walkOf([short, ...way.slice(near ? -3 : -2)], cap);
+      start = Math.max(start + durationOf(first), until - 0.3);
+    }
+    const settled = start + durationOf(walk);
+    moves[rider]?.push({
+      walk,
+      start,
+      face:
+        spot.stack !== null && spot.seat !== null
+          ? seatHeading(spot.seat, aisle)
+          : spot.stack !== null
+            ? STAND_HEADING
+            : pick.tier === 3
+              ? -Math.PI / 2
+              : side > 0
+                ? 0
+                : Math.PI,
+    });
+    boardings.push({
+      rider,
+      off: false,
+      door: d,
+      cross,
+      laneX,
+      row: spot.x,
+      from,
+      to: settled,
+      spot,
+      settled,
+      tier: pick.tier,
+      hold,
+    });
+  }
 
-    // Facing: the way they move, or sideways to the aisle while squeezing past, turning at `TURN`.
-    const tr = tracks[o.i] as Track;
-    const first = Math.min(0, Math.floor((getUp - t0) / DT));
-    let heading = p.heading;
-    let face = p.heading;
-    for (let k = first; k < frames; k++) {
-      const { q, aisleX } = posAt(k);
-      const nx = posAt(k + 1).q;
-      const mx = nx.x - q.x;
-      const my = nx.y - q.y;
-      if (aisleX !== null && squeezed(aisleX) && Math.abs(mx) > EPS)
-        face = Math.PI / 2;
-      else if (Math.hypot(mx, my) > 1e-6) face = Math.atan2(my, mx);
+  // ---- After the last boarder (5.7): riders on the line or in a well take the places left, the nearest pair first ----
+  for (const e of exits) if (e.spot.stack !== null) holder.delete(e.spot);
+  const pending = new Map<number, { p: Point; from: number }>();
+  for (const b of boardings)
+    if (b.spot.stack !== null) holder.set(b.spot, b.rider);
+    else pending.set(b.rider, { p: b.spot, from: b.settled });
+  for (const [i, x] of line)
+    if (stays(i)) pending.set(i, { p: { x, y: aisle }, from: 0 });
+  /** Walks already planned, by the stretch of the aisle they use and when they are done with it. */
+  const busy = [...boardings, ...exits].map((t) => ({
+    a: t.off ? t.row : t.laneX,
+    b: t.off ? t.laneX : t.row,
+    from: t.from,
+    until: t.to,
+  }));
+  /** The earliest a walk along the line from `a` to `b` can start: behind walks going its way, after the rest. */
+  const startFor = (a: number, b: number, from: number): number => {
+    const dir = Math.sign(b - a);
+    let start = from + 0.2;
+    for (const o of busy) {
+      if (
+        Math.min(o.a, o.b) > Math.max(a, b) + GAP ||
+        Math.max(o.a, o.b) < Math.min(a, b) - GAP
+      )
+        continue;
+      if (Math.sign(o.b - o.a) === dir && dir * (o.a - a) >= 0)
+        start = Math.max(
+          start,
+          // A second behind them where they set out, and past their row once they are in it.
+          o.from + 1 - (dir * (o.a - a)) / WALK,
+          o.until - Math.max(0, dir * (o.b - a) - GAP) / WALK,
+        );
+      else start = Math.max(start, o.until);
+    }
+    return start;
+  };
+  let settled = Math.max(
+    0,
+    ...boardings.map((b) => b.settled),
+    ...gone.values(),
+  );
+  while (pending.size > 0) {
+    let best:
+      | { i: number; p: Point; from: number; stack: Stack; to: Point }
+      | undefined;
+    let least = Infinity;
+    const open = stacks
+      .filter((s) => s.places.some((p) => !holder.has(p)))
+      .map((stack) => ({ stack, to: stack.places[0] as Place }));
+    if (open.length === 0) break;
+    for (const [i, { p, from }] of pending)
+      for (const { stack, to } of open) {
+        const hasSeat = stack.places.some((q) => q.seat && !holder.has(q));
+        const cost =
+          Math.abs(to.x - p.x) + (hasSeat ? 0 : 0.5) + (onLine(p) ? 0 : 0.2);
+        if (cost < least) {
+          least = cost;
+          best = { i, p, from, stack, to };
+        }
+      }
+    if (best === undefined) throw new Error("nowhere left to sit or stand");
+    const { i, p, from, stack } = best;
+    let to: Point = best.to;
+    let start = startFor(p.x, to.x, from);
+    {
+      // Whoever is in front of the deepest free place moves back into it, until the free place is the nearest the aisle.
+      let ready = start;
+      let hole = stack.places.findLastIndex((q) => !holder.has(q));
+      for (let k = hole - 1; k >= 0; k--) {
+        const q = stack.places[k] as Place;
+        const who = holder.get(q);
+        if (who === undefined) continue;
+        const into = stack.places[hole] as Place;
+        const shift = walkOf([q, into], cap);
+        const last = moves[who]?.at(-1);
+        const at = Math.max(
+          ready,
+          last === undefined ? ready : last.start + durationOf(last.walk),
+        );
+        moves[who]?.push({
+          walk: shift,
+          start: at,
+          face: into.seat ? seatHeading(into.seat, aisle) : STAND_HEADING,
+        });
+        ready = at + durationOf(shift);
+        holder.delete(q);
+        holder.set(into, who);
+        hole--;
+      }
+      const into = stack.places.findLast((q) => !holder.has(q)) as Place;
+      holder.set(into, i);
+      to = into;
+      start = Math.max(
+        start,
+        ready - Math.max(0, Math.abs(to.x - p.x) - GAP) / WALK,
+      );
+    }
+    const walk = walkOf(
+      [p, { x: p.x, y: aisle }, { x: to.x, y: aisle }, to],
+      cap,
+    );
+    const seat = stack.places.find((q) => q === to)?.seat;
+    moves[i]?.push({
+      walk,
+      start,
+      face: seat ? seatHeading(seat, aisle) : STAND_HEADING,
+    });
+    busy.push({
+      a: p.x,
+      b: to.x,
+      from: start,
+      until: start + durationOf(walk),
+    });
+    settled = Math.max(settled, start + durationOf(walk));
+    pending.delete(i);
+  }
+  if (pending.size > 0) {
+    // Only the standing places on the line are left: whoever is on it keeps their order, in the run of places nearest them.
+    const left = [...pending].sort((a, b) => a[1].p.x - b[1].p.x);
+    const xs = lineSpots.map((p) => p.x).sort((a, b) => a - b);
+    if (xs.length < left.length) throw new Error("nowhere left to stand");
+    const cost = (o: number): number =>
+      left.reduce(
+        (n, [, { p }], k) => n + Math.abs(p.x - (xs[k + o] as number)),
+        0,
+      );
+    let o = 0;
+    for (let q = 1; q + left.length <= xs.length; q++)
+      if (cost(q) < cost(o)) o = q;
+    const goes = left.map(([i, { p, from }], k) => ({
+      i,
+      p,
+      from,
+      x: xs[k + o] as number,
+    }));
+    // The leaders each way first, so nobody walks into someone still to move.
+    const order = [
+      ...goes.filter((g) => g.x > g.p.x).reverse(),
+      ...goes.filter((g) => g.x < g.p.x),
+    ];
+    for (const { i, p, from, x } of order) {
+      if (Math.abs(x - p.x) < 0.01) continue;
+      const start = startFor(p.x, x, from);
+      const walk = walkOf([p, { x: p.x, y: aisle }, { x, y: aisle }], cap);
+      moves[i]?.push({ walk, start, face: STAND_HEADING });
+      busy.push({ a: p.x, b: x, from: start, until: start + durationOf(walk) });
+      settled = Math.max(settled, start + durationOf(walk));
+    }
+  }
+
+  // ---- Tracks ----
+  const t0 = -LEAD;
+  const frames = Math.round(LEAD / DT) + Math.ceil(end / DT) + 1;
+  // Crowds step forward a row as each rider ahead of them in their column leaves.
+  const leaves = moves.map((m) => m[0]?.start ?? 0);
+  const setsOut = (i: number): number => leaves[i] ?? 0;
+  riders.forEach((r, i) => {
+    if (r.kind !== "on") return;
+    const ahead = riders
+      .map((q, j) => ({ q, j }))
+      .filter(
+        ({ q }) =>
+          q.kind === "on" && q.lane === r.lane && q.col === r.col && q.k < r.k,
+      )
+      .map(({ j }) => setsOut(j))
+      .sort((a, b) => a - b);
+    let before = setsOut(i);
+    const steps = ahead.reverse().map((start, n): Move => {
+      const walk = walkOf(
+        [r.queue[n + 1] as Point, r.queue[n] as Point],
+        () => WALK,
+      );
+      before = Math.min(start, before - durationOf(walk));
+      return {
+        walk,
+        start: before,
+        face: -Math.PI / 2,
+      };
+    });
+    moves[i]?.unshift(...steps.reverse());
+  });
+  const trips: Trip[] = [...exits, ...boardings];
+  const crossOf = new Map(trips.map((t) => [t.rider, t.cross]));
+  const tracks = riders.map((r, i): Track => {
+    const spot: Point = r.kind === "on" ? r.home : spotOf(i);
+    const place = placeOf.get(i);
+    const rest =
+      r.kind === "on"
+        ? -Math.PI / 2
+        : place?.seat
+          ? seatHeading(place.seat, aisle)
+          : place !== undefined || r.kind === "stay"
+            ? STAND_HEADING
+            : // Sideways on the line where someone stands right beside it.
+              [...placeOf.values()].some(
+                  (p) => isInner(p) && Math.abs(p.x - spot.x) < BODY_WIDTH,
+                )
+              ? Math.PI / 2
+              : armOf(exitDoor.get(i) as number, spot.x) > 0
+                ? Math.PI
+                : 0;
+    const tr: Track = {
+      kind: r.kind,
+      start: crossOf.get(i) ?? 0,
+      x: new Float32Array(frames),
+      y: new Float32Array(frames),
+      heading: new Float32Array(frames),
+      opacity: new Float32Array(frames).fill(1),
+    };
+    const mine = moves[i] as Move[];
+    const off = gone.get(i);
+    let n = -1;
+    /** Where they are at `t`, and which way they face; `n` is the move they are on or have done. */
+    const poseAt = (t: number): { q: Point; face: number } => {
+      while (n + 1 < mine.length && (mine[n + 1] as Move).start <= t) n++;
+      const m = mine[n];
+      if (m === undefined) return { q: spot, face: rest };
+      const d = distanceAt(m.walk, t - m.start);
+      const q = pointAt(m.walk, d);
+      if (d >= lengthOf(m.walk) - EPS) return { q, face: m.face };
+      if (isNarrow(q)) return { q, face: Math.PI / 2 };
+      const nx = pointAt(m.walk, d + 0.02);
+      return { q, face: Math.atan2(nx.y - q.y, nx.x - q.x) };
+    };
+    // Someone already walking as the bus pulls in has turned the way they go.
+    let heading = poseAt(t0).face;
+    for (let k = 0; k < frames; k++) {
+      const t = t0 + k * DT;
+      const { q, face } = poseAt(t);
       let turn = face - heading;
       while (turn > Math.PI) turn -= 2 * Math.PI;
       while (turn < -Math.PI) turn += 2 * Math.PI;
-      heading += Math.max(-TURN * DT, Math.min(TURN * DT, turn));
-      if (k < 0) continue;
+      heading += clamp(turn, -TURN * DT, TURN * DT);
       tr.x[k] = q.x;
       tr.y[k] = q.y;
       tr.heading[k] = heading;
-      tr.opacity[k] = Math.max(
-        0,
-        Math.min(1, 1 - FADE * (timeOf(k) - leave - outT)),
-      );
+      if (off !== undefined) tr.opacity[k] = clamp(1 - FADE * (t - off), 0, 1);
     }
-  }
-  return { tracks, waits, legs: plans.map((o) => o.leg) };
+    return tr;
+  });
+  return { tracks, trips, settled };
 }
 
+/** The tracks of `setup`'s riders from `-LEAD` to `end`. */
 export function plan(setup: Setup, end: number): Track[] {
   return planned(setup, end).tracks;
 }

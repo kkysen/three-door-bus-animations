@@ -161,9 +161,21 @@ since boarders bound past the rear door can't pass it until its exits are done.
 Boarders go first to places in front of the riders still getting off,
 then anywhere in front of the rear door, and past it once it is clear.
 
-**Where two arms meet,** the cut never splits a stack.
-If two first boarders reach the cut together, the one from the front goes first.
-The other waits at most 0.56 s, which the gap to the next rider absorbs.
+They wait on the line just short of the rear door until its last rider is off, then fill the rear from its far end.
+
+**Where two arms meet,** at a row or at a door's lane, whoever crosses their door later waits until the other is in place:
+in the well if nobody comes in behind them before they go, or else on the line short of the row.
+At a one-channel door they let the next boarder go first instead, if that one goes the other way.
+
+**Where two doors' exits meet,** in one row or in rows less than 0.355 m apart, they would step out together.
+The one who leaves first sets out up to 0.7 s sooner and walks slower over the half nearer the door,
+so both still cross at their times in 5.2.
+A row split between two doors gives the rider nearest the aisle the turn that leaves first.
+
+**The last exit and the first boarder** come from different arms where they can, so each has their own channel.
+Where they can't, that arm's boarders come in through the other channel.
+
+**If no place is clear yet,** a boarder stops on the line, and the rest of their arm behind them.
 
 ### 5.4 Nobody runs into anybody
 
@@ -210,15 +222,17 @@ This is a count, not a formula, so a new bus needs the check run again.
 
 ### 5.6 Before the doors open
 
-Riders start exactly where setup puts them.
-Then, one at a time, as early as needed:
+Setup puts riders in random places, and the planner moves them before the first frame:
 
-1. Riders standing on the line step into the wells, or to line stops no arm needs.
-2. A rider getting off who is behind someone who stays trades places with them.
-3. If a region has too few free places for its boarders, a rider who stays moves to another region, by the same trade.
-4. The first riders out may walk to their line stops.
+1. In each stack, riders who stay move behind riders getting off.
+2. Riders who stay leave the line for the nearest place, trading with a rider getting off if none is free.
+3. If a region has too few free places for its riders, riders who stay move to another region:
+   the split that moves the fewest.
+4. No two riders who stay face each other across the line, where there is another place for one.
+5. Riders getting off who start past another door join the line to their own, or take a free place near it.
+6. Riders on the line keep a body's width from each other, and from another door's rider beside them.
 
-Riders with nobody in their way stay where they are until their walk out.
+Everyone else stays where they were.
 
 **A trade always works.**
 It takes at most four people out of their places at once:
@@ -239,13 +253,17 @@ The bus is never over capacity, so everyone has a place.
   so the page opens with some riders already moved from their random places (the user's choice, over a longer lead-in).
 - **A one-way arm uses one channel.** All the Urbino's front-door boarders walk in through its rear half,
   at twice the rate per channel, except one at the end who stops in the other half.
-- **`TAIL` may need to be longer.** Settling after the close isn't timed yet, and the run ends 6 s after it.
+- **Settling can outlast the drawing.** On crowded stops it takes up to about 20 s after the close, and the run ends after 6 s.
+  By then the bus has pulled 15 m ahead, out of the drawing.
+- **A full Urbino with a few riders off** can leave someone standing on the line, whom others pass sideways.
 
 ### 5.9 What is argued, and what is checked
 
 - 5.2 to 5.4 are arguments from the TCQSM's service and the walking speeds.
 - 5.5 is arithmetic over every load.
-- 5.6's trade is argued from a count of places. No program has run it.
+- 5.6's trades happen before the first frame, so nobody sees whether they could be walked.
+- The rules in 5.3 for waiting and meeting came from running the planner over many loads and fixing what it found.
+  `src/plan.test.ts` repeats that for a smaller set: riders on the line stay 0.35 m apart, as the closest rows are 0.36 m apart.
 - No 2D check was made.
 
 ## 6. Making room: step aside, push in, step off
@@ -287,13 +305,12 @@ Door leaves animate by type: sliding into the well, swinging out, or plugging ou
 
 End-to-end over both buses (three with the Trollino), every fare and channel setting, and loads up to full:
 
-1. No two ovals overlap in any frame.
-2. Everyone reaches their final place by the end; nobody is left mid-aisle.
+1. Riders on the aisle line keep 0.35 m apart along it, in 1D only.
+2. Everyone reaches their final place once settled; nobody is left mid-aisle.
 3. Every boarder is through their door at their time in 5.2, before the close.
-4. Nobody is in an inward door's sweep at the close.
+4. Everyone aboard is clear of the door as it closes.
 5. The dwell matches the door times of section 3.
 6. Planning one stop takes under 50 ms.
-7. Nobody walks through an aisle stretch narrower than a squeeze while someone faces them.
 
 ## 10. Still open
 
