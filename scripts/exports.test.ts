@@ -7,7 +7,13 @@ import { mkdir, rm, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Browser, chromium, type Page } from "playwright";
-import { dwellOf, endOf, type Scenario, scenarioOf } from "../src/sim.ts";
+import {
+  dwellOf,
+  endOf,
+  type Fare,
+  type Scenario,
+  scenarioOf,
+} from "../src/sim.ts";
 import { ffmpegFromFrames, loopSeconds, renderFrames } from "./frames.ts";
 import { num } from "../src/smil.ts";
 import { BUS_STOP_NAME, PAUSE, SPEED } from "./svg.ts";
@@ -172,8 +178,10 @@ async function dwellsShown(page: Page): Promise<number[]> {
 }
 
 const shown = (s: Scenario): number => Number(dwellOf(s).toFixed(1));
-const XD40 = scenarioOf("xd40", "split");
-const URBINO = scenarioOf("urbino", "split");
+// The page's default buses.
+const TAP: Fare = { policy: "tap" };
+const XD40: Scenario = { ...scenarioOf("xd40", "split"), fare: TAP };
+const URBINO: Scenario = { ...scenarioOf("urbino", "split"), fare: TAP };
 
 test("every page shows its version, commit, and date in the reader's time zone, except embedded", async () => {
   const git = async (...args: string[]): Promise<string> =>
@@ -253,7 +261,7 @@ describe("the bus stop page's buses", () => {
       expect(await dwellsShown(page)).toEqual([front, URBINO].map(shown));
       expect(new URL(page.url()).searchParams.getAll("b")).toEqual([
         "xd40.20.20.20.front-smart.s",
-        "urbino.20.20.20.off.s",
+        "urbino.20.20.20.tap.s",
       ]);
       await first.getByLabel("On", { exact: true }).fill("30");
       await first.getByLabel("On", { exact: true }).press("Enter");
@@ -514,7 +522,7 @@ describe("the bus stop page's buses", () => {
     );
     try {
       const expected: Scenario[] = [
-        { ...XD40, onBoard: 40 },
+        { ...XD40, onBoard: 40, fare: { policy: "offboard" } },
         { ...URBINO, version: "conservative", fare: { policy: "tap" } },
         // 25 getting on would be over the Urbino's 77 places, so 17.
         {

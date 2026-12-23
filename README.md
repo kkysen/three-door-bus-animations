@@ -56,10 +56,10 @@ each six fields separated by dots:
    `visual`, `ticket`, `cash`, `validator`, `magstripe`, or `smart`.
 6. The busiest channel: `c`, same on/off, or `s`, split on/off; ignored with `front-`.
 
-A field missing or not understood takes its default, `xd40.20.20.20.off.s`,
+A field missing or not understood takes its default, `xd40.20.20.20.tap.s`,
 and the riders are kept within the bus:
 those getting off at most those on board, and nobody over its capacity.
-With no `b`, the page shows the two buses above.
+With no `b`, the page shows both buses with their defaults.
 Changing a setting on the page rewrites its URL, so it can be copied to share the comparison.
 
 ### Embedding

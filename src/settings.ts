@@ -5,6 +5,7 @@ import {
   type BusKey,
   capacityOf,
   FARE_METHODS,
+  type Fare,
   type FareMethod,
   type Scenario,
   scenarioOf,
@@ -21,9 +22,15 @@ export const isFareMethod = (v: string): v is FareMethod =>
 /** The method a bus pays by when its fare policy is first set to `front`. */
 export const DEFAULT_METHOD: FareMethod = "smartCard";
 
-/** The buses the page shows with no settings given: today's two, split. */
+/** The fares a bus starts with: a tap at every door, which the MTA plans for 2027. */
+const DEFAULT_FARE: Fare = { policy: "tap" };
+
+/** The buses the page shows with no settings given: today's two, split, with a tap at every door. */
 export const defaultScenarios = (): Scenario[] =>
-  (["xd40", "urbino"] as const).map((bus) => scenarioOf(bus, "split"));
+  (["xd40", "urbino"] as const).map((bus) => ({
+    ...scenarioOf(bus, "split"),
+    fare: DEFAULT_FARE,
+  }));
 
 /** `v` as a whole number from 0 to `max`, 0 if it is not a number. */
 function within(v: number, max: number): number {
@@ -106,13 +113,13 @@ export function parseBus(value: string): Scenario {
     alighting: count(alighting, base.alighting),
     boarding: count(boarding, base.boarding),
     fare:
-      fare === "tap"
-        ? { policy: "tap" }
+      fare === "off"
+        ? { policy: "offboard" }
         : fare === "front"
           ? { policy: "front", method: DEFAULT_METHOD }
           : method !== undefined
             ? { policy: "front", method }
-            : { policy: "offboard" },
+            : DEFAULT_FARE,
   });
 }
 
