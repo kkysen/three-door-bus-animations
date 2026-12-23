@@ -1,5 +1,6 @@
 :root {
   --bg: #ffffff;
+  --page: #f0f2f8;
   --fg: #000516;
   --muted: #5b6478;
   --rule: #dfe3ec;
@@ -18,13 +19,13 @@
 }
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--page);
   color: var(--fg);
   font-family: var(--font);
   font-size: 16px;
 }
 main {
-  max-width: 960px;
+  max-width: 1080px;
   margin: 0 auto;
   padding-block: 32px 48px;
   padding-left: max(16px, env(safe-area-inset-left, 0px));
@@ -38,6 +39,23 @@ h1 {
   color: var(--navy);
   margin: 0;
   text-wrap: balance;
+}
+/* Each part of a page is a white card on its tinted background. */
+.card,
+.bus {
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  padding: 16px 20px 20px;
+}
+@media (max-width: 600px) {
+  .card,
+  .bus {
+    padding: 14px 16px 16px;
+  }
+  main {
+    gap: 16px;
+  }
 }
 /* A page's title, with a button to the other page beside it, or under it on a phone. */
 .page-head {
@@ -54,6 +72,7 @@ h1 {
   color: var(--blue);
   font-weight: 600;
   text-decoration: none;
+  background: var(--bg);
 }
 .page-link:hover {
   background: var(--blue);
@@ -63,8 +82,9 @@ h1 {
   outline: 3px solid var(--alight);
   outline-offset: 2px;
 }
-.page-head + .lede {
-  margin-top: 12px;
+.page-head .lede {
+  flex-basis: 100%;
+  margin: 0;
 }
 .lede {
   margin: 6px 0 0;
@@ -73,15 +93,11 @@ h1 {
   line-height: 1.5;
 }
 .version {
-  position: fixed;
-  right: env(safe-area-inset-right, 0px);
-  bottom: env(safe-area-inset-bottom, 0px);
-  padding: 8px 12px;
-  border-top-left-radius: 4px;
-  background: var(--bg);
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 0 max(16px, env(safe-area-inset-right, 0px)) 24px;
   color: var(--muted);
-  font-size: 0.75rem;
-  text-align: right;
+  font-size: 0.8rem;
 }
 .version summary {
   cursor: pointer;
@@ -89,10 +105,19 @@ h1 {
 .version a {
   color: inherit;
 }
-/* Embedded, only the figure shows. */
+/* Embedded, only the figure shows, on the page around it, without cards. */
 .embed .page-only {
   display: none;
 }
 .embed main {
   padding-block: 8px;
+}
+.embed body {
+  background: var(--bg);
+}
+.embed .card,
+.embed .bus {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
 }
