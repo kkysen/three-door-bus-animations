@@ -109,6 +109,10 @@ export interface Bus {
   doorSets: DoorSet[];
   seats: Seat[];
   zones: Zone[];
+  /** Where the aisle's floor steps up toward the rear, m from the front. */
+  steps: number[];
+  /** The color of its poles and handrails. */
+  poles: string;
   /** Standing places, from the bus's source. */
   standing: number;
   seed: number;
@@ -224,6 +228,10 @@ export const BUSES: Record<BusKey, Bus> = {
       { x0: 1.47, x1: 2.76, street: true },
       { x0: 1.47, x1: 2.76, street: false },
     ],
+    // Altoona's photo "Interior front to rear" (p. 17) shows two steps up just behind the rear door, and yellow poles;
+    // where the steps are is by eye, between that door and the first row behind it.
+    steps: [8.28, 8.5],
+    poles: "#f0c419",
     standing: 45,
     seed: 7,
   },
@@ -262,6 +270,10 @@ export const BUSES: Record<BusKey, Bus> = {
       ),
     ],
     zones: [],
+    // A photo of an older Urbino 12 (Commons) shows one step up to the rear bench, and steel poles;
+    // where the step is is by eye, between the rear door and the bench.
+    steps: [11.15],
+    poles: "#98a2b5",
     standing: 56,
     seed: 11,
   },

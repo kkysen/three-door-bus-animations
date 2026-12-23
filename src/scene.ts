@@ -30,6 +30,8 @@ import {
   RIDER_REACH,
   SIGN_AHEAD,
   type Run,
+  type Scenario,
+  type Seat,
 } from "./sim.ts";
 
 export const PX = 50; // SVG units per meter
@@ -46,6 +48,10 @@ export const COLORS = {
   boardHead: "#001466",
   body: "#f3f5fa",
   seat: "#dce1eb",
+  seatBack: "#aab3c5",
+  fitting: "#454d60",
+  step: "#8b93a5",
+  screen: "#35c26b",
   walk: "#e9e7e1",
   road: "#c8ccd4",
   curb: "#9aa0ab",
@@ -399,20 +405,7 @@ export function busScene(
       );
     }
   }
-  // Driver.
-  el(
-    "rect",
-    {
-      x: m(0.55),
-      y: m(0.2),
-      width: m(0.6),
-      height: m(0.6),
-      rx: 4,
-      fill: COLORS.navy,
-      opacity: 0.85,
-    },
-    g,
-  );
+  driverArea(g, bus);
   for (const z of bus.zones) {
     el(
       "rect",
@@ -430,22 +423,8 @@ export function busScene(
       g,
     );
   }
-  for (const s of bus.seats) {
-    const sw = 0.42;
-    const sh = s.side ? 0.36 : 0.4;
-    el(
-      "rect",
-      {
-        x: m(s.x - sw / 2),
-        y: m(s.y - sh / 2),
-        width: m(sw),
-        height: m(sh),
-        rx: 3,
-        fill: COLORS.seat,
-      },
-      g,
-    );
-  }
+  for (const s of bus.seats) drawSeat(g, s, W / 2);
+  interior(g, run);
   // Doors: a gap in the curb-side wall, with each channel marked.
   const leaves: El[] = [];
   bus.doors.forEach((d, di) => {
@@ -495,6 +474,305 @@ export function busScene(
     person(layer, tr.kind, `${key}-r${i}`),
   );
   return { svg, bus: g, ghost, leaves, riders, layer };
+}
+
+/** The driver's corner: seat, driver, wheel, dashboard, and the screen behind, and the mirrors outside. */
+function driverArea(g: El, bus: Bus): void {
+  const W = bus.width;
+  const y = 0.55;
+  // Mirrors, on arms ahead of the front corners.
+  for (const at of [-0.13, W + 0.13])
+    el(
+      "rect",
+      {
+        x: m(0.06),
+        y: m(at - 0.09),
+        width: m(0.1),
+        height: m(0.18),
+        rx: 2,
+        fill: COLORS.wheel,
+      },
+      g,
+    );
+  // The dashboard, under the windshield as far as the front door's side.
+  el(
+    "path",
+    {
+      d: `M ${m(0.16)} ${m(0.14)} H ${m(0.46)} V ${m(0.86)} L ${m(0.3)} ${m(1.0)} V ${m(W - 0.5)} H ${m(0.13)} Q ${m(0.07)} ${m(W / 2)} ${m(0.16)} ${m(0.14)} Z`,
+      fill: COLORS.fitting,
+    },
+    g,
+  );
+  // The seat, its back to the rear.
+  el(
+    "rect",
+    {
+      x: m(0.76),
+      y: m(y - 0.25),
+      width: m(0.46),
+      height: m(0.5),
+      rx: 5,
+      fill: COLORS.seatBack,
+    },
+    g,
+  );
+  el(
+    "rect",
+    {
+      x: m(1.14),
+      y: m(y - 0.25),
+      width: m(0.11),
+      height: m(0.5),
+      rx: 3,
+      fill: COLORS.fitting,
+    },
+    g,
+  );
+  // The driver, facing forward, hands on the wheel.
+  for (const side of [-1, 1])
+    el(
+      "line",
+      {
+        x1: m(0.96),
+        y1: m(y + side * 0.19),
+        x2: m(0.66),
+        y2: m(y + side * 0.15),
+        stroke: COLORS.navy,
+        "stroke-width": m(0.09),
+        "stroke-linecap": "round",
+      },
+      g,
+    );
+  el(
+    "ellipse",
+    {
+      cx: m(0.98),
+      cy: m(y),
+      rx: m(0.14),
+      ry: m(0.24),
+      fill: COLORS.navy,
+    },
+    g,
+  );
+  el("circle", { cx: m(0.96), cy: m(y), r: m(0.09), fill: COLORS.fg }, g);
+  // The wheel, tilted toward the driver, so narrower from above than across.
+  el(
+    "ellipse",
+    {
+      cx: m(0.58),
+      cy: m(y),
+      rx: m(0.15),
+      ry: m(0.23),
+      fill: "none",
+      stroke: COLORS.wheel,
+      "stroke-width": 2.5,
+    },
+    g,
+  );
+  el(
+    "line",
+    {
+      x1: m(0.58),
+      y1: m(y - 0.23),
+      x2: m(0.58),
+      y2: m(y + 0.23),
+      stroke: COLORS.wheel,
+      "stroke-width": 2,
+    },
+    g,
+  );
+  // The screen between the driver and the riders.
+  el(
+    "line",
+    {
+      x1: m(1.33),
+      y1: m(0.08),
+      x2: m(1.33),
+      y2: m(0.95),
+      stroke: COLORS.fitting,
+      "stroke-width": 2.5,
+    },
+    g,
+  );
+}
+
+/** A seat from above, its back behind whoever sits in it: toward the rear, or against the wall in a side-facing one. */
+function drawSeat(g: El, s: Seat, aisle: number): void {
+  const [w, h] = s.side ? [0.42, 0.36] : [0.42, 0.42];
+  const x0 = s.x - w / 2;
+  const y0 = s.y - h / 2;
+  el(
+    "rect",
+    {
+      x: m(x0),
+      y: m(y0),
+      width: m(w),
+      height: m(h),
+      rx: 5,
+      fill: COLORS.seat,
+    },
+    g,
+  );
+  const back = 0.08;
+  el(
+    "rect",
+    {
+      x: m(s.side ? x0 : x0 + w - back),
+      y: m(s.side && s.y > aisle ? y0 + h - back : y0),
+      width: m(s.side ? w : back),
+      height: m(s.side ? back : h),
+      rx: 2,
+      fill: COLORS.seatBack,
+    },
+    g,
+  );
+}
+
+/** Where a pole stands: at the aisle corner of each seat back beside the aisle, and inside each door, at its edges. */
+export function polesOf(bus: Bus): { x: number; y: number }[] {
+  const aisle = bus.width / 2;
+  const seats = bus.seats
+    .filter((s) => !s.side && Math.abs(s.y - aisle) > 0.1)
+    .filter(
+      (s) =>
+        !bus.seats.some(
+          (o) =>
+            o.x === s.x &&
+            o !== s &&
+            (o.y - aisle) * (s.y - aisle) >= 0 &&
+            Math.abs(o.y - aisle) < Math.abs(s.y - aisle),
+        ),
+    )
+    .map((s) => ({
+      x: s.x + 0.2,
+      y: s.y + Math.sign(aisle - s.y) * 0.25,
+    }));
+  const doors = bus.doors.flatMap((d) =>
+    // The front door's front edge is the dashboard's corner.
+    (d.front ? [1] : [-1, 1]).map((side) => ({
+      x: d.x + side * (d.w / 2 + 0.07),
+      y: bus.width - DOOR_POLE,
+    })),
+  );
+  return [...seats, ...doors];
+}
+
+/** How far inside the curb-side wall the poles by the doors stand, m: past the reach of a leaf swung in. */
+const DOOR_POLE = 0.78;
+
+/** A device riders pay at. */
+export interface FareDevice {
+  kind: "farebox" | "reader";
+  x: number;
+  y: number;
+}
+
+/**
+ * What riders pay at on board under `s`'s fares: nothing when they pay off the bus or show the driver a ticket,
+ * a reader by every door, one for each channel, when every door boards,
+ * or, when they pay at the front door, one device beside the driver.
+ */
+export function fareDevicesOf(s: Scenario, bus: Bus): FareDevice[] {
+  const { fare } = s;
+  if (fare.policy === "offboard") return [];
+  if (fare.policy === "tap")
+    return bus.doors.flatMap((d) =>
+      (d.channels === 1 ? [1] : [-1, 1]).map((side): FareDevice => ({
+        kind: "reader",
+        x: d.x + side * (d.w / 2 + 0.07),
+        y: bus.width - DOOR_POLE,
+      })),
+    );
+  if (fare.method === "inspection") return [];
+  return [
+    {
+      kind:
+        fare.method === "smartCard" || fare.method === "validator"
+          ? "reader"
+          : "farebox",
+      x: 0.42,
+      y: 1.12,
+    },
+  ];
+}
+
+/** Steps up in the floor, poles, the handrails overhead, and what riders pay at. */
+function interior(g: El, run: Run): void {
+  const { bus } = run;
+  const W = bus.width;
+  for (const x of bus.steps)
+    el(
+      "line",
+      {
+        x1: m(x),
+        y1: m(1.0),
+        x2: m(x),
+        y2: m(W - 1.0),
+        stroke: COLORS.step,
+        "stroke-width": 2.5,
+      },
+      g,
+    );
+  const poles = polesOf(bus);
+  // A handrail overhead runs along each side of the aisle, from the first pole to the last.
+  const xs = poles.map((p) => p.x);
+  for (const y of [1.02, W - 1.02])
+    el(
+      "line",
+      {
+        x1: m(Math.min(...xs)),
+        y1: m(y),
+        x2: m(Math.max(...xs)),
+        y2: m(y),
+        stroke: bus.poles,
+        "stroke-width": 1.5,
+        opacity: 0.55,
+      },
+      g,
+    );
+  for (const p of poles)
+    el(
+      "circle",
+      {
+        cx: m(p.x),
+        cy: m(p.y),
+        r: m(0.035),
+        fill: bus.poles,
+        stroke: COLORS.fitting,
+        "stroke-width": 0.6,
+      },
+      g,
+    );
+  for (const f of fareDevicesOf(run.scenario, bus)) {
+    const [w, h] = f.kind === "farebox" ? [0.26, 0.3] : [0.13, 0.17];
+    el(
+      "rect",
+      {
+        class: f.kind,
+        x: m(f.x - w / 2),
+        y: m(f.y - h / 2),
+        width: m(w),
+        height: m(h),
+        rx: 2,
+        fill: COLORS.fitting,
+        stroke: "#ffffff",
+        "stroke-width": 1,
+      },
+      g,
+    );
+    el(
+      "rect",
+      {
+        x: m(f.x - w / 4),
+        y: m(f.y - h / 4),
+        width: m(w / 2),
+        height: m(h / 2),
+        rx: 1,
+        fill: COLORS.screen,
+      },
+      g,
+    );
+  }
 }
 
 /** How thick a door leaf is, m. */

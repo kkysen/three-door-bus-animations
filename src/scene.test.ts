@@ -4,12 +4,21 @@ import {
   busScene,
   busState,
   type El,
+  fareDevicesOf,
   leafBox,
   leafRect,
   type LeafState,
   m,
+  polesOf,
 } from "./scene.ts";
-import { DOOR_CLOSE, DT, endOf, scenarioOf, simulate } from "./sim.ts";
+import {
+  DOOR_CLOSE,
+  DT,
+  endOf,
+  type Fare,
+  scenarioOf,
+  simulate,
+} from "./sim.ts";
 
 test("everyone aboard comes in with the bus as it pulls in, and riders waiting to board stay put", () => {
   const s = { ...scenarioOf("xd40", "split"), onBoard: 40 };
@@ -137,5 +146,47 @@ describe.each(["xd40", "urbino"] as const)("%s's door leaves", (key) => {
         got.forEach((v, d) => expect(v).toBeCloseTo(want[d] as number, 0));
       }
     });
+  });
+});
+
+describe.each(["xd40", "urbino"] as const)("%s's interior", (key) => {
+  const s = scenarioOf(key, "split");
+  const { bus } = simulate(s, endOf([s]));
+  // Half a rider's shoulders, m.
+  const HALF = 0.24;
+
+  test("has readers and fareboxes only where riders pay", () => {
+    const devices = (fare: Fare) => fareDevicesOf({ ...s, fare }, bus);
+    expect(devices({ policy: "offboard" })).toEqual([]);
+    expect(devices({ policy: "front", method: "inspection" })).toEqual([]);
+
+    const taps = devices({ policy: "tap" });
+    expect(taps.every((f) => f.kind === "reader")).toBe(true);
+    for (const d of bus.doors)
+      expect(taps.filter((f) => Math.abs(f.x - d.x) < d.w).length).toBe(
+        d.channels,
+      );
+
+    for (const [method, kind] of [
+      ["exactChange", "farebox"],
+      ["smartCard", "reader"],
+    ] as const)
+      expect(devices({ policy: "front", method }).map((f) => f.kind)).toEqual([
+        kind,
+      ]);
+  });
+
+  test("keeps poles and fare devices out of riders' way", () => {
+    const things = [
+      ...polesOf(bus),
+      ...fareDevicesOf({ ...s, fare: { policy: "tap" } }, bus),
+    ];
+    for (const { x, y } of things) {
+      expect(Math.abs(y - bus.width / 2)).toBeGreaterThan(HALF);
+      // Only the curb side's could stand in a door's way in.
+      if (y < bus.width / 2) continue;
+      for (const d of bus.doors)
+        expect(Math.abs(x - d.x)).toBeGreaterThan(d.w / 2);
+    }
   });
 });
