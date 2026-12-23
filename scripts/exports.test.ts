@@ -719,9 +719,9 @@ describe("what the buses would save New York", () => {
     const { page, errors } = await stopPage();
     try {
       const headline = page.locator("#savings .headline");
-      // By hand: 1.4125 and 1.8375 s a rider, at 51.15 boardings an hour, of 173.9 million hours, at $39.
+      // By hand: 1.4125 and 1.8375 s a rider, at 51.15 boardings an hour, of 234 million hours, 65% of it from standard buses, at $39.
       expect(await headline.textContent()).toContain(
-        "would save riders 3.5–4.5 million hours a year, worth $135–175 million.",
+        "would save riders 3.0–4.0 million hours a year, worth $120–155 million.",
       );
       await page.getByText("Change the assumptions").click();
       await page.getByRole("button", { name: /published report/ }).click();
@@ -740,7 +740,7 @@ describe("what the buses would save New York", () => {
 
       await page.getByRole("button", { name: "Use ours" }).click();
       await page.getByLabel("Ridership from").selectOption("2019");
-      expect(await headline.textContent()).not.toContain("$135–175");
+      expect(await headline.textContent()).not.toContain("$120–155");
       // The same bus twice saves nothing, and the wider doors first would cost time.
       const bus = (n: number) =>
         page.locator(".bus").nth(n).locator(".setup select").first();

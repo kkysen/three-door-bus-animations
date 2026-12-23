@@ -8,9 +8,9 @@ import {
   type Range,
   REPORTS,
   riderHours,
-  STANDARD_SHARE,
   type Savings,
   savings,
+  standardShare,
   type Stops,
   YEARS,
 } from "./savings.ts";
@@ -137,7 +137,7 @@ function table(all: Savings[], choices: Choices): HTMLElement {
         ),
         row(
           "Riders' hours saved a year",
-          `× ${millions(hours * STANDARD_SHARE)} million hours on standard buses`,
+          `× ${millions(hours)} million hours × ${fixed(0)(standardShare(choices) * 100)}% from standard buses`,
           (s) => span(s.hours, millions, " million"),
         ),
         row("Worth a year", `× $${choices.hourValue} an hour`, (s) =>
@@ -184,6 +184,10 @@ export function savingsSection(
     ["", "As each bus is set above"],
     ["both", "Report's: from all prepaid to all tap"],
   ]);
+  const split = select([
+    ["", "65%, by how many riders they carry"],
+    ["fleet", "Report's: 74%, by number of buses"],
+  ]);
   const value = h("input", {
     type: "number",
     min: "0",
@@ -217,6 +221,7 @@ export function savingsSection(
       field("How riders use the doors", stops),
       field("Fares", fares),
       field("20% slowdown", slowdown),
+      field("Standard buses' share", split),
       field("Value of an hour, $", value),
     ),
     h(
@@ -242,6 +247,7 @@ export function savingsSection(
     // The other ways of using the doors already count who passes whom.
     slowdown.disabled = choices.stops !== "report";
     fares.value = choices.bothFares ? "both" : "";
+    split.value = choices.byFleet ? "fleet" : "";
     value.value = String(choices.hourValue);
     const [from, ...rest] = shown;
     if (from === undefined || rest.length === 0) {
@@ -268,6 +274,7 @@ export function savingsSection(
       stops: STOPS.find(([s]) => s === stops.value)?.[0] ?? choices.stops,
       slowdown: slowdown.value === "all",
       bothFares: fares.value === "both",
+      byFleet: split.value === "fleet",
       hourValue:
         value.value !== "" && Number.isInteger(n) && n >= 0 && n <= 9999
           ? n

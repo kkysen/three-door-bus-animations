@@ -9,7 +9,7 @@ import {
   REPORTS,
   reportSeconds,
   riderHours,
-  STANDARD_SHARE,
+  FLEET_SHARE,
   savings,
   withChoices,
 } from "./savings.ts";
@@ -52,7 +52,7 @@ describe("the report's method", () => {
     const more = (x: number): number =>
       ((x * boardingsPerBusHour(2019)) / 3600) *
       riderHours(2019) *
-      (1 - STANDARD_SHARE);
+      (1 - FLEET_SHARE);
     // The report's low end is prepaid, same stops; its high end is tap, separate stops.
     expect((standard.hours.low + more(articulated[0] ?? 0)) / 1e6).toBeCloseTo(
       5.0,

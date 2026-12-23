@@ -95,11 +95,33 @@ export const riderHours = (year: Year): number =>
   sum(NTD[year].map((s) => (s.passengerMiles / s.busMiles) * s.busHours));
 
 /**
- * The share of the fleet that is standard length: all but the 1,042 articulated of New York City Transit's 4,054 buses.
- * From https://sites.google.com/view/newyorkcitytransitfanpage/new-york-city-bus/all-active-bus-fleet/mta-new-york-city-bus-fleet,
- * today's fleet, used for every year.
+ * The report's share of the savings that comes from standard buses, their share of New York City Transit's fleet:
+ * all but the 1,042 articulated of its 4,054 buses.
+ * From https://sites.google.com/view/newyorkcitytransitfanpage/new-york-city-bus/all-active-bus-fleet/mta-new-york-city-bus-fleet.
  */
-export const STANDARD_SHARE = 1 - 1042 / 4054;
+export const FLEET_SHARE = 1 - 1042 / 4054;
+
+/** Active buses of New York City Transit and MTA Bus, from https://data.transportation.gov/resource/ifzt-j53d.json, 2025. */
+const STANDARD_BUSES = 3732;
+const ARTICULATED_BUSES = 1162;
+/** Riders each holds, from the MTA's press release on the B46 (https://www.masstransitmag.com/21106623). */
+const STANDARD_RIDERS = 85;
+const ARTICULATED_RIDERS = 115;
+
+/**
+ * Our share of the savings that comes from standard buses, 65%, if both sizes run equally full for equally many hours.
+ * What a bus saves grows with the riders boarding it and again with the riders aboard to save the time,
+ * so with the square of how many it carries, next to the average bus's.
+ */
+export const STANDARD_SHARE = ((): number => {
+  const fleet = STANDARD_BUSES / (STANDARD_BUSES + ARTICULATED_BUSES);
+  const average = fleet * STANDARD_RIDERS + (1 - fleet) * ARTICULATED_RIDERS;
+  return fleet * (STANDARD_RIDERS / average) ** 2;
+})();
+
+/** The share of all buses' savings that `choices` gives standard buses. */
+export const standardShare = (choices: Choices): number =>
+  choices.byFleet ? FLEET_SHARE : STANDARD_SHARE;
 
 /**
  * What an hour of a rider's time is worth, dollars: the MTA's $15 in 2000 (https://www.mta.info/document/23156#page=17),
@@ -123,6 +145,8 @@ export interface Choices {
   slowdown: boolean;
   /** Whether to span everyone paying before boarding and everyone tapping on board, rather than use each bus's fares. */
   bothFares: boolean;
+  /** Whether standard buses' share of the savings is their share of the fleet, however many riders they carry. */
+  byFleet: boolean;
   /** Dollars. */
   hourValue: number;
 }
@@ -132,6 +156,7 @@ export const OURS: Choices = {
   stops: "range",
   slowdown: false,
   bothFares: false,
+  byFleet: false,
   hourValue: HOUR_VALUE,
 };
 
@@ -140,6 +165,7 @@ export const REPORTS: Choices = {
   stops: "report",
   slowdown: true,
   bothFares: true,
+  byFleet: true,
   hourValue: HOUR_VALUE,
 };
 
@@ -271,7 +297,10 @@ export function savings(
   const perRider = rangeOf(before.map((b, i) => b - (after[i] ?? b)));
   const perBusHour = times(perRider, boardingsPerBusHour(choices.year));
   const shareOfTime = times(perBusHour, 1 / 3600);
-  const hours = times(shareOfTime, riderHours(choices.year) * STANDARD_SHARE);
+  const hours = times(
+    shareOfTime,
+    riderHours(choices.year) * standardShare(choices),
+  );
   return {
     before: rangeOf(before),
     after: rangeOf(after),
@@ -296,6 +325,7 @@ export function parseChoices(search: string): Choices {
     stops: isStops(stops) ? stops : OURS.stops,
     slowdown: params.has("slowdown"),
     bothFares: params.has("bothfares"),
+    byFleet: params.has("byfleet"),
     hourValue: /^\d{1,4}$/.test(value) ? Number(value) : OURS.hourValue,
   };
 }
@@ -313,6 +343,7 @@ export function withChoices(search: string, choices: Choices): string {
   set("stops", changed(choices.stops, OURS.stops));
   set("slowdown", choices.slowdown ? "" : null);
   set("bothfares", choices.bothFares ? "" : null);
+  set("byfleet", choices.byFleet ? "" : null);
   set("value", changed(choices.hourValue, OURS.hourValue));
   return `?${params}`;
 }

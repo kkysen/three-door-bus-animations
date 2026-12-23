@@ -73,9 +73,11 @@ Its choices are in the URL too, each left out when it is ours:
   `own`, as each bus is set; or `report`, the two cases of ETA's report "Three Doors Open".
 - `slowdown`: a flag, the report's 20% on its "same stops" times; used only with `stops=report`.
 - `bothfares`: a flag, the report's span from all prepaid to all tap, in place of each bus's fares.
+- `byfleet`: a flag, the report's 74% share of the savings from standard buses, by number of buses,
+  in place of our 65%, by how many riders each size carries.
 - `value`: what an hour of a rider's time is worth, in whole dollars, by default `39`.
 
-`year=2019&stops=report&slowdown&bothfares` is the report's method,
+`year=2019&stops=report&slowdown&bothfares&byfleet` is the report's method,
 which `src/savings.test.ts` checks against its published table and hours.
 The report also counts articulated buses, which the page doesn't have yet.
 
