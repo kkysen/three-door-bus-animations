@@ -249,14 +249,18 @@ const faresInfo = (): (Node | string)[] => [
   h(
     "p",
     {},
-    "Seconds per rider getting on, per door channel (TCQSM ",
+    "A door channel is a path for one person at a time. Time for each rider to get on through one (TCQSM ",
     tcqsm(10),
     "):",
   ),
   h(
     "ul",
     {},
-    h("li", {}, `Off-board: ${secs(BOARD)}, every door`),
+    h(
+      "li",
+      {},
+      `Off-board (fare paid before boarding): ${secs(BOARD)}, every door`,
+    ),
     h(
       "li",
       {},
@@ -265,7 +269,7 @@ const faresInfo = (): (Node | string)[] => [
     h(
       "li",
       {},
-      "Front-door boarding: the front door only, at the time for how riders pay",
+      "Front-door boarding: the front door only. The time depends on how riders pay.",
     ),
   ),
   h(
@@ -280,7 +284,7 @@ const doorsInfo = (): (Node | string)[] => [
   h(
     "p",
     {},
-    "Door types vary by order. They change how the doors are drawn, not the times.",
+    "Buses are ordered with different door types. They change how the doors are drawn, not the times.",
   ),
   h(
     "ul",
@@ -298,7 +302,7 @@ const busiestInfo = (): (Node | string)[] => [
   h(
     "p",
     {},
-    "The busiest channel takes the TCQSM's share of riders, the others an even split (",
+    "Each channel of the busiest door gets a share of riders set by the TCQSM, and the other doors split the rest evenly (",
     tcqsm(78),
     ").",
   ),
@@ -308,12 +312,12 @@ const busiestInfo = (): (Node | string)[] => [
     h(
       "li",
       {},
-      "Same on/off: one channel is busiest both ways, the TCQSM's conservative case.",
+      "Same on/off: one door is busiest for getting both off and on. The TCQSM calls this conservative.",
     ),
     h(
       "li",
       {},
-      "Split on/off: the busiest channel off is behind the busiest on, as riders keep to their right (our assumption).",
+      "Split on/off: the front door is busiest for getting on. For getting off, it is the rear door on the Xcelsior (we assume riders keep right) or the middle door on the Urbino (our choice).",
     ),
   ),
 ];
