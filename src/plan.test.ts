@@ -51,6 +51,15 @@ function loads(bus: BusKey): [number, number, number][] {
             boarding,
           ]);
     }
+  // Loads where a boarder waits for the next door's, and others come up behind them.
+  for (const load of [
+    [23, 17, 13],
+    [35, 7, 23],
+    [41, 2, 18],
+    [53, 12, 18],
+    [59, 12, 18],
+  ] satisfies [number, number, number][])
+    out.set(load.join("/"), load);
   return [...out.values()];
 }
 

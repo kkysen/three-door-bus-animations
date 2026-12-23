@@ -180,6 +180,12 @@ They wait on the line just short of the rear door until its last rider is off, t
 in the well if nobody comes in behind them before they go, or else on the line short of the row.
 At a one-channel door they let the next boarder go first instead, if that one goes the other way.
 
+They go first only if they are through before the other comes, counting any wait of their own for someone else.
+Each wait lasts until one of the riders planned before them is in place, and waits only grow, so this settles.
+
+**Behind a rider of their own arm who waited,** a boarder stays in the well until that rider is off the line at their row,
+as that rider is later than the door times alone would have them.
+
 **Where two doors' exits meet,** in one row or in rows less than 0.355 m apart, they would step out together.
 The one who leaves first sets out up to 0.7 s sooner and walks slower over the half nearer the door,
 so both still cross at their times in 5.2.

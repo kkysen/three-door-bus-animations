@@ -47,6 +47,8 @@ const CUT_APART = 0.7;
 const OFF_LINE = 0.45;
 /** Two places in a row, on the same side, are this close along the bus, m, as in `setupOf`. */
 const SAME_ROW = 0.05;
+/** How near the aisle line, m, a rider is in the way of others on it. */
+const ON_LINE = 0.3;
 /** A standing place this close to the aisle line, m, narrows it. */
 const INNER = 0.4;
 /** Spacing of the grid the speed profiles are integrated on, m. */
@@ -1104,6 +1106,8 @@ export function planned(
     tier: Target["tier"];
     /** Where on the line they wait for their row, and until when. */
     hold: { x: number; until: number } | null;
+    /** Whether they waited on their way, so they are later than their time at the door says. */
+    waited: boolean;
   }
   const boardings: Boarding[] = [];
   /** Arms whose boarders found no place clear, and stop on the line from then on. */
@@ -1216,17 +1220,37 @@ export function planned(
             b.hold.until + 0.7
         )
           wait = Math.max(wait, b.hold.until + 0.8);
-      // Two arms meeting, at a row or a door's lane: not while the other door's boarder is there.
+      // Behind a rider of their own arm who waited: not until that rider is off the line at their row.
       for (const b of boardings) {
-        if (b.door === d || b.tier === 3) continue;
+        if (b.door !== d || !b.waited || b.hold !== null || b.tier === 3)
+          continue;
+        const ahead = side * (b.row - laneX);
+        if (ahead < 0) continue;
+        const near = Math.min(side * (spot.x - laneX), ahead - MEET);
+        const off =
+          b.settled - Math.max(0, Math.abs(b.spot.y - aisle) - ON_LINE) / WALK;
+        // Right by the lane, they are near from when they step out of the well.
+        const comes =
+          near > 0 ? at(laneX + side * near) : at(laneX) - ON_LINE / WALK;
+        if (comes >= off) continue;
+        wait = Math.max(wait, at(laneX) + off - comes);
+        inWell.add(t);
+      }
+      // Two arms meeting, at a row or a door's lane: not while the other door's boarder is there.
+      // Whoever would be through before the other comes may not be once they wait for someone else,
+      // so each longer wait is held against every rider again; waits only grow, to one rider's time after another's.
+      const meet = (b: Boarding): void => {
+        if (b.door === d || b.tier === 3) return;
         const from = Math.min(b.row, b.laneX) - MEET;
         const to = Math.max(b.row, b.laneX) + MEET;
         const meets = (x: number): boolean => x > from && x < to;
-        if (!meets(laneX) && !meets(spot.x)) continue;
+        if (!meets(laneX) && !meets(spot.x)) return;
         const comes = meets(laneX) ? at(laneX) - 0.4 : at(spot.x);
-        const goes = meets(spot.x)
-          ? at(spot.x) + Math.abs(spot.y - aisle) / WALK + 0.6
-          : at(laneX) + 0.6;
+        const goes =
+          Math.max(0, wait - at(laneX)) +
+          (meets(spot.x)
+            ? at(spot.x) + Math.abs(spot.y - aisle) / WALK + 0.6
+            : at(laneX) + 0.6);
         const lo = Math.min(laneX, spot.x) - MEET;
         const hi = Math.max(laneX, spot.x) + MEET;
         // They are near from when they step out of the well, or only once they come to their row.
@@ -1234,10 +1258,15 @@ export function planned(
           b.laneX > lo && b.laneX < hi
             ? b.from - 0.3
             : b.settled - Math.abs(b.spot.y - aisle) / WALK - 0.9;
-        if (comes >= b.settled || goes <= near) continue;
+        if (comes >= b.settled || goes <= near) return;
         wait = Math.max(wait, b.settled);
         if (meets(laneX)) inWell.add(t);
-      }
+      };
+      let before: number;
+      do {
+        before = wait;
+        boardings.forEach(meet);
+      } while (wait > before);
       return wait;
     };
     let pick: Target | undefined;
@@ -1437,6 +1466,7 @@ export function planned(
       settled,
       tier: pick.tier,
       hold,
+      waited: until > 0,
     });
   }
 
