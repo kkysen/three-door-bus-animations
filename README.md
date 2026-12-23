@@ -109,6 +109,22 @@ with the page's deployed URL in place of `index.html`
 </script>
 ```
 
+## Recording how full buses are
+
+`scripts/record-bus-feed.ts` saves the MTA's public live bus feed once a minute, through January 17, 2027.
+The feed has each bus's fleet number and, for many, its count of riders,
+which will show how full New York's standard and articulated buses really run.
+
+The file works on its own, on any computer that stays on and awake:
+
+1. Install [Bun](https://bun.sh).
+2. Put `record-bus-feed.ts` in a folder, and open a terminal there.
+3. Run `bun record-bus-feed.ts`, and leave the terminal open.
+
+It saves into a `bus-feed` folder beside it, or one named after the command.
+A minute that fails is skipped, and it can be stopped with Ctrl+C and started again at any time.
+Recordings from several computers can be copied into one folder.
+
 ## Working on it
 
 ```sh
