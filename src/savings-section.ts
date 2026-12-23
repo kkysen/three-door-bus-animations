@@ -88,7 +88,7 @@ function answerRow(
   const lost = hours.high <= 0;
   const stats =
     Math.max(Math.abs(hours.low), Math.abs(hours.high)) < 5000
-      ? [stat("No change", "the buses take as long as each other")]
+      ? [stat("No change", "both buses stop for the same time")]
       : [
           stat(
             span(lost ? flipped(hours) : hours, millions, " million"),
@@ -96,7 +96,7 @@ function answerRow(
           ),
           stat(
             dollars(lost ? flipped(worth) : worth),
-            `${lost ? "lost" : "saved"} a year, in riders' time`,
+            `in riders' time ${lost ? "lost" : "saved"} a year`,
           ),
         ];
   return h(
@@ -113,11 +113,11 @@ function comparedRow(
 ): HTMLElement {
   const size = isArticulated(from.bus) ? "articulated" : "standard";
   const now = isMixed(from.bus, choices)
-    ? `today's mix of the ${BUSES[from.bus].short} and the Nova LFS Artic`
-    : `today's all being like the ${BUSES[from.bus].short}`;
+    ? `counting today's buses as a mix of the ${BUSES[from.bus].short} and the Nova LFS Artic`
+    : `counting all of today's buses as the ${BUSES[from.bus].short}`;
   return answerRow(
     `Every ${size} bus becomes ${/^[aeiou]/i.test(BUSES[to.bus].short) ? "an" : "a"} ${BUSES[to.bus].short}`,
-    `Bus ${fromN} → ${n}, with ${now}`,
+    `Bus ${fromN} → ${n}, ${now}`,
     saved,
   );
 }
@@ -156,10 +156,12 @@ function table(compared: Compared[], choices: Choices): HTMLElement {
       h(
         "tbody",
         {},
-        row("Today's time per rider", "at stops, to get on and off", (s) =>
-          span(s.before, fixed(2), " s"),
+        row(
+          "Today's time per rider",
+          "waiting while they get on and off",
+          (s) => span(s.before, fixed(2), " s"),
         ),
-        row("New bus's time per rider", "the same trip", (s) =>
+        row("New bus's time per rider", "for the same trip", (s) =>
           span(s.after, fixed(2), " s"),
         ),
         row("Saved per rider", "the difference", (s) =>
@@ -179,12 +181,14 @@ function table(compared: Compared[], choices: Choices): HTMLElement {
           (_, { from }) => `${fixed(0)(sizeShare(from.bus, choices) * 100)}%`,
         ),
         row(
-          "Riders' hours saved a year",
+          "Rider hours saved a year",
           `× ${millions(hours)} million hours on all buses × that share`,
           (s) => span(s.hours, millions, " million"),
         ),
-        row("Worth a year", `× $${choices.hourValue} an hour`, (s) =>
-          dollars(s.dollars),
+        row(
+          "What that time is worth a year",
+          `× $${choices.hourValue} an hour`,
+          (s) => dollars(s.dollars),
         ),
       ),
     ),
@@ -217,7 +221,7 @@ export function savingsSection(
   const STOPS: [Stops, string][] = [
     ["range", "From Split on/off to Same on/off"],
     ["own", "As each bus is set above"],
-    ["report", "Report's: same stops to separate stops"],
+    ["report", "Report's: on and off at the same stops, to separate stops"],
   ];
   const stops = select(STOPS);
   const slowdown = select([
@@ -314,7 +318,7 @@ export function savingsSection(
         h(
           "p",
           {},
-          "Buses are replaced by others of the same length. Add a second bus as long as one above to see what that would save.",
+          "We only replace a bus with one of the same length. Add a second bus as long as one above to see what that would save.",
         ),
       );
       return;

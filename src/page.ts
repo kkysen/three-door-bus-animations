@@ -314,7 +314,7 @@ const faresInfo = (): (Node | string)[] => [
     {},
     "A ",
     channelsLink("door channel"),
-    " is a path for one person at a time. Time for each rider to get on through one (TCQSM ",
+    " lets one person through at a time. Time for each rider to get on (TCQSM ",
     tcqsm(10),
     "):",
   ),
@@ -324,17 +324,17 @@ const faresInfo = (): (Node | string)[] => [
     h(
       "li",
       {},
-      `Off-board (fare paid before boarding): ${secs(BOARD)}, every door`,
+      `Off-board (fare paid before boarding): ${secs(BOARD)}, at every door`,
     ),
     h(
       "li",
       {},
-      `All-door boarding: ${secs(FARE_METHODS.smartCard.seconds)}, every door, a card reader at each`,
+      `All-door boarding: ${secs(FARE_METHODS.smartCard.seconds)}, at every door, each with a card reader`,
     ),
     h(
       "li",
       {},
-      "Front-door boarding: the front door only. The time depends on how riders pay.",
+      "Front-door boarding: front door only. The time depends on how riders pay.",
     ),
   ),
   h(
@@ -349,7 +349,7 @@ const doorsInfo = (): (Node | string)[] => [
   h(
     "p",
     {},
-    "Buses are ordered with different door types. They change how the doors are drawn, not the times.",
+    "Bus buyers can choose different kinds of doors. The choice changes the drawing, not the times.",
   ),
   h(
     "ul",
@@ -367,9 +367,9 @@ const busiestInfo = (): (Node | string)[] => [
   h(
     "p",
     {},
-    "Each ",
+    "The TCQSM, a US transit manual, sets the share for each ",
     channelsLink("channel"),
-    " of the busiest door gets a share of riders set by the TCQSM, and the other doors split the rest evenly (",
+    " of the busiest door. The other doors split the rest evenly (",
     tcqsm(78),
     ").",
   ),
@@ -379,12 +379,12 @@ const busiestInfo = (): (Node | string)[] => [
     h(
       "li",
       {},
-      "Same on/off: one door is busiest for getting both off and on. The TCQSM calls this conservative.",
+      "Same on/off: one door is busiest for getting off and on. The TCQSM calls this conservative.",
     ),
     h(
       "li",
       {},
-      "Split on/off: the front door is busiest for getting on. For getting off, it is the rear door on the Xcelsior 40 (we assume riders keep right) the middle door on the Urbino 12, and the second door on the articulated buses (our choices).",
+      "Split on/off: the front door is busiest for getting on. For getting off, we chose the rear door on the Xcelsior 40 (we assume riders keep right), the middle door on the Urbino 12, and the second door on articulated buses.",
     ),
   ),
 ];
