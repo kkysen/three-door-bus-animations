@@ -714,6 +714,49 @@ describe("the bus stop page's buses", () => {
   }, 30_000);
 });
 
+describe("what the buses would save New York", () => {
+  test("it follows the buses and the choices, which the URL keeps", async () => {
+    const { page, errors } = await stopPage();
+    try {
+      const headline = page.locator("#savings .headline");
+      // By hand: 1.4125 and 1.8375 s a rider, at 51.15 boardings an hour, of 173.9 million hours, at $39.
+      expect(await headline.textContent()).toContain(
+        "would save riders 3.5–4.5 million hours a year, worth $135–175 million.",
+      );
+      await page.getByText("Change the assumptions").click();
+      await page.getByRole("button", { name: /published report/ }).click();
+      const report = await headline.textContent();
+      expect(report).toContain("$160–210 million");
+      const url = new URL(page.url());
+      expect(url.searchParams.get("year")).toBe("2019");
+      expect(url.searchParams.getAll("b").length).toBe(2);
+
+      const again = await stopPage(url.search);
+      expect(await again.page.locator("#savings .headline").textContent()).toBe(
+        report,
+      );
+      expect(again.errors).toEqual([]);
+      await again.page.close();
+
+      await page.getByRole("button", { name: "Use ours" }).click();
+      await page.getByLabel("Ridership from").selectOption("2019");
+      expect(await headline.textContent()).not.toContain("$135–175");
+      // The same bus twice saves nothing, and the wider doors first would cost time.
+      const bus = (n: number) =>
+        page.locator(".bus").nth(n).locator(".setup select").first();
+      await bus(0).selectOption("urbino");
+      expect(await headline.textContent()).toContain("would save no time");
+      await bus(1).selectOption("xd40");
+      expect(await headline.textContent()).toContain("would cost riders");
+      await page.getByRole("button", { name: "Remove" }).first().click();
+      expect(await headline.textContent()).toContain("Add a second bus");
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+});
+
 describe("getting between the pages", () => {
   test("every relative link leads to a page, and each page has a button to the other", async () => {
     const { page, errors } = await stopPage();

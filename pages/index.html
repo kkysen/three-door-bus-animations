@@ -490,6 +490,112 @@
         display: block;
         overflow-x: auto;
       }
+      .savings {
+        border-top: 1px solid var(--rule);
+        padding-top: 16px;
+        display: grid;
+        gap: 12px;
+        line-height: 1.5;
+      }
+      .savings h2 {
+        font-size: 1.35rem;
+        color: var(--navy);
+        margin: 0;
+      }
+      .savings .result {
+        display: grid;
+        gap: 16px;
+      }
+      .savings .headline {
+        margin: 0;
+        font-size: 1.1rem;
+        max-width: 65ch;
+      }
+      .savings .headline strong {
+        color: var(--blue);
+      }
+      .savings .year {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .savings select,
+      .savings input {
+        box-sizing: border-box;
+        font: inherit;
+        color: var(--fg);
+        background: var(--bg);
+        border: 1px solid var(--seat);
+        border-radius: 4px;
+        padding: 4px 6px;
+      }
+      .savings select:focus-visible,
+      .savings input:focus-visible {
+        outline: 3px solid var(--alight);
+        outline-offset: 1px;
+      }
+      .savings .steps {
+        max-width: 40rem;
+        overflow-x: auto;
+      }
+      .savings table {
+        border-collapse: collapse;
+        width: 100%;
+        font-variant-numeric: tabular-nums;
+      }
+      .savings th,
+      .savings td {
+        padding: 6px 0;
+        border-bottom: 1px solid var(--rule);
+        text-align: left;
+        font-weight: 400;
+        vertical-align: top;
+      }
+      .savings th + *,
+      .savings td {
+        text-align: right;
+        padding-left: 16px;
+        white-space: nowrap;
+      }
+      .savings thead th,
+      .savings tbody tr:last-child > * {
+        font-weight: 600;
+      }
+      .savings th small {
+        display: block;
+        color: var(--muted);
+        font-size: 0.85rem;
+        font-weight: 400;
+      }
+      .savings summary {
+        color: var(--blue);
+        cursor: pointer;
+        font-weight: 600;
+      }
+      .savings a {
+        color: var(--blue);
+      }
+      .savings details ul {
+        font-size: 0.9rem;
+        color: var(--muted);
+        padding-left: 1.2em;
+        max-width: 80ch;
+      }
+      .savings .choices {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+        gap: 12px 20px;
+        margin: 12px 0;
+      }
+      .savings .choices select,
+      .savings .choices input {
+        width: 100%;
+      }
+      .savings .presets {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
       .downloads {
         margin: 0 0 6px;
         padding: 0;
@@ -578,6 +684,62 @@
       <div class="more">
         <button id="add" type="button" class="secondary">Add a bus</button>
       </div>
+
+      <section class="savings page-only" id="savings">
+        <h2>What this would save New York</h2>
+        <div class="result"></div>
+        <details>
+          <summary>Where these numbers come from</summary>
+          <ul>
+            <li>
+              <strong>Time per rider</strong> is how long the bus stands at
+              stops for one rider's trip, getting on once and getting off once.
+              It uses each bus's doors and fares above, but not its rider
+              counts, and assumes nobody is standing.
+            </li>
+            <li>
+              <strong>The range</strong>, with our choices, runs from Split
+              on/off to Same on/off, because riders use the doors differently at
+              different stops.
+            </li>
+            <li>
+              <strong>Boardings and hours</strong> are for New York City
+              Transit's local and Select buses and MTA Bus's local buses, from
+              the
+              <a href="https://data.transportation.gov/Public-Transit/npsm-38gk"
+                >National Transit Database</a
+              >. Hours on the bus are passenger miles ÷ bus miles × bus hours.
+              These counts seem to include riders who don't pay: they exceed the
+              MTA's paid ridership by about the share who evade fares.
+            </li>
+            <li>
+              <strong>Trip lengths changed in 2024.</strong> In this data, New
+              York City Transit's average local bus trip fell from 2.4 miles in
+              2023 to 1.8 in 2024. We don't know how much of that is a change in
+              measurement. It makes the hours for 2024 and 2025 lower.
+            </li>
+            <li>
+              <strong>Standard buses</strong> are 74.3% of
+              <a
+                href="https://sites.google.com/view/newyorkcitytransitfanpage/new-york-city-bus/all-active-bus-fleet/mta-new-york-city-bus-fleet"
+                >New York City Transit's fleet today</a
+              >. We count the same share of riders' hours, in every year.
+              Articulated buses, the other 25.7%, aren't counted yet.
+            </li>
+            <li>
+              <strong>The value of an hour</strong> starts from the
+              <a href="https://www.mta.info/document/23156#page=17"
+                >MTA's $15 in 2000</a
+              >, raised with US GDP per person to $39 in 2026.
+            </li>
+            <li>
+              <strong>The published report</strong> is ETA's “Three Doors Open”.
+              Its $195–255 million also counts articulated buses, so its choices
+              give less here.
+            </li>
+          </ul>
+        </details>
+      </section>
 
       <div class="notes page-only">
         <h2>What you are watching</h2>

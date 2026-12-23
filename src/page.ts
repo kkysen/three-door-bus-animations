@@ -1,8 +1,10 @@
 // The bus stop page: any number of buses at the same stop on a shared clock.
 
-import { apply, mount, need, postHeight } from "./dom.ts";
+import { apply, h, mount, need, postHeight } from "./dom.ts";
 import { busesSvg } from "./export.ts";
 import { type Arrival, busFrame, busScene, planHeight } from "./scene.ts";
+import { parseChoices, withChoices } from "./savings.ts";
+import { savingsSection } from "./savings-section.ts";
 import {
   clampRiders,
   DEFAULT_METHOD,
@@ -30,16 +32,6 @@ import {
   type Scenario,
   simulate,
 } from "./sim.ts";
-
-function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  props: Partial<HTMLElementTagNameMap[K]> = {},
-  ...children: (Node | string)[]
-): HTMLElementTagNameMap[K] {
-  const e = Object.assign(document.createElement(tag), props);
-  e.append(...children);
-  return e;
-}
 
 /** A bus's drawn parts that each frame changes. */
 interface Parts {
@@ -456,21 +448,33 @@ function setupFor(item: Item): HTMLElement {
   return form;
 }
 
+/** What the buses would save New York, whose choices change only the numbers and the URL, not the animation. */
+const saved = savingsSection(
+  need(document, "#savings", HTMLElement),
+  parseChoices(location.search),
+  () => writeUrl(),
+);
+
+/** Puts the buses and the savings' choices into the URL. */
+function writeUrl(): void {
+  history.replaceState(
+    history.state,
+    "",
+    formatSearch(
+      withChoices(location.search, saved.choices()),
+      items.map((i) => i.scenario),
+    ) + location.hash,
+  );
+}
+
 /**
  * Redraws the page after its buses or their settings change, and plays the stop from its start,
  * writing the settings into the URL unless they came from it.
  */
 function changed(fromUrl = false): void {
   drawAll();
-  if (!fromUrl)
-    history.replaceState(
-      history.state,
-      "",
-      formatSearch(
-        location.search,
-        items.map((i) => i.scenario),
-      ) + location.hash,
-    );
+  if (!fromUrl) writeUrl();
+  saved.update(items.map((i) => i.scenario));
   for (const item of items) item.sync();
   restart();
 }

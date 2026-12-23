@@ -12,6 +12,17 @@ export function need<T extends Element>(
   return found;
 }
 
+/** A new element with `props` and `children`. */
+export function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  props: Partial<HTMLElementTagNameMap[K]> = {},
+  ...children: (Node | string)[]
+): HTMLElementTagNameMap[K] {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+}
+
 export function mount(host: Element, svg: El): void {
   host.innerHTML = serialize(svg);
 }

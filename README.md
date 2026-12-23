@@ -62,9 +62,26 @@ those getting off at most those on board, and nobody over its capacity.
 With no `b`, the page shows both buses with their defaults.
 Changing a setting on the page rewrites its URL, so it can be copied to share the comparison.
 
+### What the buses would save
+
+Under the buses, the page works out what replacing New York's standard buses, if all were like the first bus,
+with each of the others would save riders in a year, in `src/savings.ts`.
+Its choices are in the URL too, each left out when it is ours:
+
+- `year`: the year of the National Transit Database's ridership, `2019` to `2025`, by default `2025`.
+- `stops`: how riders use the doors: `range`, from split on/off to same on/off, the default;
+  `own`, as each bus is set; or `report`, the two cases of ETA's report "Three Doors Open".
+- `slowdown`: a flag, the report's 20% on its "same stops" times; used only with `stops=report`.
+- `bothfares`: a flag, the report's span from all prepaid to all tap, in place of each bus's fares.
+- `value`: what an hour of a rider's time is worth, in whole dollars, by default `39`.
+
+`year=2019&stops=report&slowdown&bothfares` is the report's method,
+which `src/savings.test.ts` checks against its published table and hours.
+The report also counts articulated buses, which the page doesn't have yet.
+
 ### Embedding
 
-`embed` shows only the comparison, without the page's title, door channels button, notes, and downloads,
+`embed` shows only the comparison, without the page's title, door channels button, savings, notes, and downloads,
 and `lock` hides each bus's controls and the buttons to add and remove buses,
 showing each bus's settings in words instead, for a fixed figure.
 Both are flags, taking no value: `?embed&lock&b=xd40.20.20.20.off.c`.
