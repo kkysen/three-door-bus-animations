@@ -18,6 +18,9 @@ make all of these, so they cannot drift apart:
 - `pages/door-channels/index.html`: the door channels animation on its own page, with the same `embed` flag and height message,
   written to `dist/door-channels/index.html`, served at `/door-channels/`.
 - `pages/index.html`: a short root page linking to both, written to `dist/index.html`.
+- `scripts/version.ts`: the version in the corner of each page, hidden when embedded:
+  `major.minor` from `package.json`, then the number of commits.
+  Tapping it shows the commit and its date.
 - `bus-stop.svg`, `bus-stop-split.svg`, and `door-channels.svg`: self-contained animated SVGs,
   for an `img`, GitHub's Markdown, and Squarespace,
   the bus stop's in both versions;

@@ -45,6 +45,23 @@ h1 {
   max-width: 65ch;
   line-height: 1.5;
 }
+.version {
+  position: fixed;
+  right: env(safe-area-inset-right, 0px);
+  bottom: env(safe-area-inset-bottom, 0px);
+  padding: 8px 12px;
+  border-top-left-radius: 4px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-align: right;
+}
+.version summary {
+  cursor: pointer;
+}
+.version a {
+  color: inherit;
+}
 /* Embedded, only the figure shows. */
 .embed .page-only {
   display: none;

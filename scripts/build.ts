@@ -3,6 +3,7 @@
 
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
+import { versionHtml } from "./version.ts";
 
 const SCRIPT = "<!-- page.js -->";
 const STYLE = "<!-- common.css -->";
@@ -60,6 +61,7 @@ async function bundle(entry: string): Promise<string> {
   return script;
 }
 
+const version = versionHtml();
 for (const page of PAGES) {
   let html = await Bun.file(page.html).text();
   if (!html.includes(STYLE)) throw new Error(`${page.html} has no ${STYLE}`);
@@ -77,6 +79,10 @@ for (const page of PAGES) {
     const script = await bundle(page.script);
     html = html.replace(SCRIPT, () => `<script>${script}</script>`);
   }
+  if (!html.includes("</body>")) throw new Error(`${page.html} has no body`);
+  // The last one, as a script could hold the text too.
+  const end = html.lastIndexOf("</body>");
+  html = html.slice(0, end) + version + html.slice(end);
   await mkdir(dirname(page.out), { recursive: true });
   await Bun.write(page.out, html);
 }

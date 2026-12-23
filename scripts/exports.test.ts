@@ -174,6 +174,45 @@ const shown = (s: Scenario): number => Number(dwellOf(s).toFixed(1));
 const XD40 = scenarioOf("xd40", "split");
 const URBINO = scenarioOf("urbino", "split");
 
+test("every page shows its version, commit, and date in the reader's time zone, except embedded", async () => {
+  const git = async (...args: string[]): Promise<string> =>
+    (await Bun.$`git ${args}`.cwd(ROOT).text()).trim();
+  const count = await git("rev-list", "--count", "HEAD");
+  const commit = await git("rev-parse", "HEAD");
+  const date = await git("log", "-1", "--format=%cI");
+  const page = await browser.newPage({
+    locale: "en-US",
+    timezoneId: "Asia/Tokyo",
+  });
+  try {
+    await page.route(/^https?:/, (route) => route.abort());
+    for (const file of [ROOT_PAGE, PAGE, CHANNELS_PAGE]) {
+      await page.goto(pathToFileURL(file).href);
+      const link = page.locator(".version a");
+      expect(await link.isVisible()).toBe(false);
+      await page
+        .locator(".version summary", { hasText: `v1.0.${count}` })
+        .click();
+      expect(await link.isVisible()).toBe(true);
+      expect(await link.textContent()).toBe(commit.slice(0, 7));
+      expect(await link.getAttribute("href")).toEndWith(`/commit/${commit}`);
+      expect(await page.locator(".version time").textContent()).toBe(
+        new Date(date).toLocaleString("en-US", {
+          dateStyle: "medium",
+          timeStyle: "medium",
+          timeZone: "Asia/Tokyo",
+        }),
+      );
+    }
+    for (const file of [PAGE, CHANNELS_PAGE]) {
+      await page.goto(`${pathToFileURL(file).href}?embed`);
+      expect(await page.locator(".version").isVisible()).toBe(false);
+    }
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 describe("the bus stop page's buses", () => {
   test("a bus can be added and removed, keeping at least one", async () => {
     const { page, errors } = await stopPage();
