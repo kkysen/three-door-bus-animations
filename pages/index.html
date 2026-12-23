@@ -262,7 +262,7 @@
         align-content: start;
         font-size: 0.9rem;
       }
-      .setup > .field:first-child,
+      .setup-head,
       .setup .riders,
       .setup .remove {
         grid-column: 1 / -1;
@@ -353,7 +353,9 @@
         color: var(--muted);
         cursor: default;
       }
-      /* Only a phone folds a bus's controls away, behind this button. */
+      /* Only a phone folds a bus's controls away, behind a button, and so heads them with the bus's number and a way to close them. */
+      .setup-head .num,
+      .setup-head .done,
       .bus .settings,
       .bus h2 .short {
         display: none;
@@ -877,17 +879,97 @@
         .stage {
           grid-template-columns: minmax(0, 1fr);
         }
+        .bus.open {
+          border-color: var(--blue);
+          box-shadow: 0 0 0 1px var(--blue);
+        }
+        /* A bus's controls open over the bottom of the screen, so nothing moves
+           and the buses stay in view as they change. */
         .setup {
           display: none;
+          position: fixed;
+          inset: auto 0 0;
+          z-index: 2;
           grid-template-columns: repeat(2, minmax(0, 1fr));
-          padding-bottom: 12px;
+          gap: 6px 12px;
+          max-height: 60vh;
+          overflow-y: auto;
+          padding: 8px max(16px, env(safe-area-inset-right, 0px))
+            calc(8px + env(safe-area-inset-bottom, 0px))
+            max(16px, env(safe-area-inset-left, 0px));
+          background: var(--bg);
+          border-top: 1px solid var(--blue);
+          box-shadow: 0 -4px 12px rgb(0 5 22 / 0.2);
         }
         .bus.open .setup {
           display: grid;
         }
-        /* The controls open above the drawing, next to the button that opened them. */
-        .bus.open .plan {
+        /* In a page around it, the bottom of the screen is out of reach, so they open under the drawing. */
+        .embed .setup {
+          position: static;
+          max-height: none;
+          padding-inline: 0;
+          border: 0;
+          box-shadow: none;
+        }
+        .setup-head {
+          display: flex;
+          gap: 8px;
+          align-items: center;
+        }
+        .setup-head .num,
+        .setup-head .done {
+          display: block;
+          flex: none;
+          margin: 0;
+        }
+        .setup-head .field {
+          flex: 1;
+        }
+        .setup .done,
+        .setup .remove {
+          padding: 4px 12px;
+          font-size: 0.9rem;
+        }
+        /* The bus's own label is its number beside it. */
+        .setup-head .field > span,
+        .riders legend {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+        }
+        /* At 16 px, or an iPhone zooms in on a control when it is tapped. */
+        .setup select,
+        .setup input {
+          padding-block: 2px;
+          font-size: 16px;
+        }
+        .riders {
+          gap: 12px;
+        }
+        .riders .field,
+        .setup .doors {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+        }
+        .setup .doors {
           order: 1;
+          flex-wrap: wrap;
+        }
+        .setup .doors select {
+          flex: 1;
+          width: 0;
+        }
+        .setup .doors .info {
+          flex-basis: 100%;
+        }
+        .setup .remove {
+          order: 2;
+          grid-column: auto;
+          place-self: center end;
         }
         .bus .plan {
           margin-inline: -12px;
@@ -900,6 +982,49 @@
         }
         .deck .bars {
           grid-column: auto;
+        }
+        /* The controls in two rows, each label beside its control: the bus, riders, and Remove, then the rest. */
+        .bus.open .setup {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 3px 12px;
+        }
+        .setup-head {
+          flex: 1;
+        }
+        .setup .riders {
+          display: flex;
+        }
+        .setup .riders input {
+          width: 3.25rem;
+        }
+        .setup .remove,
+        .setup::after {
+          order: 1;
+        }
+        .setup::after {
+          content: "";
+          flex-basis: 100%;
+        }
+        .setup > .field:not([hidden]) {
+          display: flex;
+          flex: 4;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 6px;
+          order: 2;
+        }
+        .setup > .doors:not([hidden]) {
+          flex: 3;
+        }
+        .setup > .field > select {
+          flex: 1;
+          width: 0;
+          min-width: 4.5rem;
+          padding-inline: 2px;
+        }
+        .setup > .field > .info {
+          flex-basis: 100%;
         }
         .buses:has(> :nth-child(2)) {
           grid-template-columns: repeat(2, minmax(0, 1fr));

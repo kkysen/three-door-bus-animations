@@ -474,17 +474,39 @@ describe("the bus stop page's buses", () => {
         const bus = page.locator(".bus").nth(0);
         const riders = bus.getByLabel("On", { exact: true });
         expect(await riders.isVisible()).toBe(false);
-        await bus.getByRole("button", { name: "Settings" }).click();
+        const button = bus.getByRole("button", { name: "Settings" });
+        await button.scrollIntoViewIfNeeded();
+        const closed = await boxes(".bus .plan");
+        await button.click();
         await page.waitForTimeout(200);
-        // Opening them leaves the button, and so the controls under it, in view.
-        const [button] = await boxes(".bus:first-child .settings");
-        const [bar] = await boxes(".deck");
-        expect(button?.top).toBeGreaterThanOrEqual(bar?.bottom ?? Infinity);
+        // Opening them moves neither bus, and covers under a third of the screen.
+        expect(await boxes(".bus .plan")).toEqual(closed);
+        const [sheet] = await boxes(".bus.open .setup");
+        expect(sheet?.bottom).toBe(height);
+        const controls = (
+          await boxes(
+            ".bus.open .setup :is(select, input, .done, .remove, .info-toggle)",
+          )
+        ).filter(({ left, right }) => right > left);
+        const overlapping = controls.filter((a, i) =>
+          controls.some(
+            (b, j) =>
+              i !== j &&
+              a.left < b.right &&
+              b.left < a.right &&
+              a.top < b.bottom &&
+              b.top < a.bottom,
+          ),
+        );
+        expect(overlapping).toEqual([]);
+        expect(sheet?.top).toBeGreaterThan((height * 2) / 3);
         await riders.fill("10");
         await riders.blur();
         expect(new URL(page.url()).searchParams.getAll("b")[0]).toMatch(
           /^xd40\.20\.20\.10\./,
         );
+        await bus.getByRole("button", { name: "Done" }).click();
+        expect(await riders.isVisible()).toBe(false);
         expect(
           await page.evaluate(
             () => document.documentElement.scrollWidth - innerWidth,

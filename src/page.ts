@@ -64,6 +64,8 @@ interface Item {
   num: HTMLElement;
   /** The bus's settings in words, shown in place of its controls when they are locked. */
   summary: HTMLElement;
+  /** The button that opens its controls on a phone. */
+  settings: HTMLElement;
   title: HTMLElement;
   /** The bus's shorter name, shown in the title's place on a phone. */
   short: HTMLElement;
@@ -132,6 +134,14 @@ let END = 0;
 let longest = 0;
 let ticks: { tick: HTMLElement; at: number }[] = [];
 
+/** On a phone, opens `item`'s controls and closes any other bus's, as they open in the same place; none for `null`. */
+function openSettings(item: Item | null): void {
+  for (const i of items) {
+    i.section.classList.toggle("open", i === item);
+    i.settings.setAttribute("aria-expanded", String(i === item));
+  }
+}
+
 /** A new bus at the end of the list, not yet drawn. */
 function addBus(scenario: Scenario): Item {
   const num = h("span", { className: "num" });
@@ -150,10 +160,7 @@ function addBus(scenario: Scenario): Item {
   );
   settings.setAttribute("aria-expanded", "false");
   settings.addEventListener("click", () =>
-    settings.setAttribute(
-      "aria-expanded",
-      String(section.classList.toggle("open")),
-    ),
+    openSettings(section.classList.contains("open") ? null : item),
   );
   const section = h(
     "section",
@@ -191,6 +198,7 @@ function addBus(scenario: Scenario): Item {
     section,
     num,
     summary,
+    settings,
     title,
     short,
     detail,
@@ -407,6 +415,7 @@ function setupFor(item: Item): HTMLElement {
   ]);
   const doors = select([]);
   const doorsField = infoField("Doors", doors, ...doorsInfo());
+  doorsField.classList.add("doors");
   const methodField = field("Paid by", method);
   const crowdField = infoField("Busiest channel", crowd, ...busiestInfo());
   const remove = h(
@@ -414,6 +423,12 @@ function setupFor(item: Item): HTMLElement {
     { type: "button", className: "secondary remove" },
     "Remove",
   );
+  const num = h("span", { className: "num" });
+  const done = h("button", { type: "button", className: "done" }, "Done");
+  done.addEventListener("click", () => {
+    openSettings(null);
+    item.settings.focus({ preventScroll: true });
+  });
   const riders = h(
     "fieldset",
     { className: "riders" },
@@ -425,7 +440,7 @@ function setupFor(item: Item): HTMLElement {
   const form = h(
     "div",
     { className: "setup" },
-    field("Bus", bus),
+    h("div", { className: "setup-head" }, num, field("Bus", bus), done),
     riders,
     doorsField,
     infoField("Fares", fare, ...faresInfo()),
@@ -436,6 +451,7 @@ function setupFor(item: Item): HTMLElement {
 
   item.sync = () => {
     const s = item.scenario;
+    num.textContent = String(items.indexOf(item) + 1);
     bus.value = s.bus;
     onBoard.value = String(s.onBoard);
     off.value = String(s.alighting);
