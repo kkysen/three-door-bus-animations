@@ -6,7 +6,7 @@ at a two-door New Flyer Xcelsior 40 ft and a three-door Solaris Urbino 12,
 timed by the TCQSM's rates for all-door boarding with fares paid off the bus.
 Its busiest channel comes two ways:
 same on/off, where one channel is the busiest both for getting off and for getting on,
-and split on/off, where those are different channels.
+and different on/off, where those are different channels.
 
 One simulation, `src/sim.ts`, and one drawing of it, `src/scene.ts`,
 make all of these, so they cannot drift apart:
@@ -58,7 +58,7 @@ each six fields separated by dots:
 5. The fare policy: `off`, fares paid off the bus; `tap`, a reader at every door;
    or `front-` and the method riders pay by at the front door:
    `visual`, `ticket`, `cash`, `validator`, `magstripe`, or `smart`.
-6. The busiest channel: `c`, same on/off, or `s`, split on/off; ignored with `front-`.
+6. The busiest channel: `c`, same on/off, or `s`, different on/off; ignored with `front-`.
 
 A field missing or not understood takes its default, `xd40.20.20.20.tap.s`,
 and the riders are kept within the bus:
@@ -78,7 +78,7 @@ which the page doesn't show but counts, with two channels at the front door.
 Its choices are in the URL too, each left out when it is ours:
 
 - `year`: the year of the National Transit Database's ridership, `2019` to `2025`, by default `2025`.
-- `stops`: how riders use the doors: `range`, from split on/off to same on/off, the default;
+- `stops`: how riders use the doors: `range`, from different on/off to same on/off, the default;
   `own`, as each bus is set; or `report`, the two cases of ETA's report "Three Doors Open".
 - `slowdown`: a flag, the report's 20% on its "same stops" times; used only with `stops=report`.
 - `bothfares`: a flag, the report's span from all prepaid to all tap, in place of each bus's fares.

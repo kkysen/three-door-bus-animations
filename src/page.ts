@@ -1,6 +1,6 @@
 // The bus stop page: any number of buses at the same stop on a shared clock.
 
-import { apply, h, mount, need, postHeight } from "./dom.ts";
+import { apply, h, infoField, mount, need, postHeight } from "./dom.ts";
 import { busesSvg } from "./export.ts";
 import {
   type Arrival,
@@ -222,7 +222,7 @@ function summaryOf(s: Scenario): string {
   if (s.fare.policy === "front")
     return `${riders} · Front-door boarding, ${FARE_METHODS[s.fare.method].label.toLowerCase()}`;
   const fare = FARES.find(([p]) => p === s.fare.policy)?.[1] ?? "";
-  return `${riders} · ${fare} · ${s.version === "split" ? "Split on/off" : "Same on/off"}`;
+  return `${riders} · ${fare} · ${s.version === "split" ? "Different on/off" : "Same on/off"}`;
 }
 
 /** A dropdown of `options`, each a value and its label. */
@@ -253,57 +253,6 @@ const tcqsm = (n: number): HTMLAnchorElement =>
 /** `text` as a link to the door channels page, in a new tab, as this page can be embedded. */
 const channelsLink = (text: string): HTMLAnchorElement =>
   h("a", { href: "door-channels/", target: "_blank", rel: "noopener" }, text);
-
-/** Gives each control with an info panel its own id, as the page can show several buses. */
-let infoFields = 0;
-
-/**
- * `control` under its label and an (i) button,
- * which shows or hides `info` below the control; Escape hides it too.
- * The button sits outside the `<label>`, so the label still names the control.
- */
-function infoField(
-  label: string,
-  control: HTMLSelectElement,
-  ...info: (Node | string)[]
-): HTMLDivElement {
-  const id = `field-${++infoFields}`;
-  control.id = id;
-  const panel = h(
-    "div",
-    { className: "info", id: `${id}-info`, hidden: true },
-    ...info,
-  );
-  const button = h("button", { type: "button", className: "info-toggle" }, "i");
-  button.setAttribute("aria-label", `About ${label}`);
-  button.setAttribute("aria-controls", panel.id);
-  button.setAttribute("aria-expanded", "false");
-  const show = (open: boolean): void => {
-    panel.hidden = !open;
-    button.setAttribute("aria-expanded", String(open));
-  };
-  button.addEventListener("click", () =>
-    show(button.getAttribute("aria-expanded") !== "true"),
-  );
-  const out = h(
-    "div",
-    { className: "field" },
-    h(
-      "div",
-      { className: "field-head" },
-      h("label", { htmlFor: id }, label),
-      button,
-    ),
-    control,
-    panel,
-  );
-  out.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || panel.hidden) return;
-    show(false);
-    button.focus();
-  });
-  return out;
-}
 
 const secs = (seconds: number): string => `${seconds} s`;
 
@@ -362,12 +311,12 @@ const doorsInfo = (): (Node | string)[] => [
   ),
 ];
 
-/** What the busiest channel choices mean, for its info panel. */
+/** What the busiest door choices mean, for its info panel. */
 const busiestInfo = (): (Node | string)[] => [
   h(
     "p",
     {},
-    "The TCQSM, a US transit manual, sets the share for each ",
+    "Riders don't spread evenly between the doors. The TCQSM, a US transit manual, sets the share for each ",
     channelsLink("channel"),
     " of the busiest door. The other doors split the rest evenly (",
     tcqsm(78),
@@ -384,7 +333,7 @@ const busiestInfo = (): (Node | string)[] => [
     h(
       "li",
       {},
-      "Split on/off: the front door is busiest for getting on. For getting off, we chose the rear door on the Xcelsior 40 (we assume riders keep right), the middle door on the Urbino 12, and the second door on articulated buses.",
+      "Different on/off: the front door is busiest for getting on. For getting off, we chose the rear door on the Xcelsior 40 (we assume riders keep right), the middle door on the Urbino 12, and the second door on articulated buses.",
     ),
   ),
 ];
@@ -411,13 +360,13 @@ function setupFor(item: Item): HTMLElement {
   method.value = DEFAULT_METHOD;
   const crowd = select([
     ["conservative", "Same on/off"],
-    ["split", "Split on/off"],
+    ["split", "Different on/off"],
   ]);
   const doors = select([]);
   const doorsField = infoField("Doors", doors, ...doorsInfo());
   doorsField.classList.add("doors");
   const methodField = field("Paid by", method);
-  const crowdField = infoField("Busiest channel", crowd, ...busiestInfo());
+  const crowdField = infoField("Busiest door", crowd, ...busiestInfo());
   const remove = h(
     "button",
     { type: "button", className: "secondary remove" },

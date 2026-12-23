@@ -637,12 +637,12 @@ describe("the bus stop page's buses", () => {
         "exactChange",
       );
       expect(
-        await third.getByLabel("Busiest channel", { exact: true }).isHidden(),
+        await third.getByLabel("Busiest door", { exact: true }).isHidden(),
       ).toBe(true);
       expect(
         await buses
           .nth(1)
-          .getByLabel("Busiest channel", { exact: true })
+          .getByLabel("Busiest door", { exact: true })
           .inputValue(),
       ).toBe("conservative");
       expect(await dwellsShown(page)).toEqual(expected.map(shown));
@@ -709,7 +709,7 @@ describe("the bus stop page's buses", () => {
     const { page, errors } = await stopPage();
     try {
       const bus = page.locator(".bus").nth(0);
-      for (const name of ["About Fares", "About Busiest channel"]) {
+      for (const name of ["About Fares", "About Busiest door"]) {
         const button = bus.getByRole("button", { name, exact: true });
         const panel = page.locator(
           `#${await button.getAttribute("aria-controls")}`,
@@ -846,6 +846,17 @@ describe("what the buses would save New York", () => {
         "2.8–3.7 millionrider hours saved a year$110–145 million",
       );
       await page.getByText("Change the assumptions").click();
+      const about = page.locator("#savings .choices .info-toggle");
+      expect(await about.count()).toBe(
+        await page.locator("#savings .choices .field").count(),
+      );
+      const share = page
+        .locator("#savings .field")
+        .filter({ hasText: "Standard buses' share" });
+      await share.getByRole("button").click();
+      expect(await share.locator(".info").isVisible()).toBe(true);
+      await share.getByRole("button").click();
+      expect(await share.locator(".info").isVisible()).toBe(false);
       await page.getByRole("button", { name: /published report/ }).click();
       const report = await headline.textContent();
       expect(report).toContain("$160–210 million");

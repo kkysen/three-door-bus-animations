@@ -23,6 +23,57 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return e;
 }
 
+/** Gives each control with an info panel its own id, as the page can show several buses. */
+let infoFields = 0;
+
+/**
+ * `control` under its label and an (i) button,
+ * which shows or hides `info` below the control; Escape hides it too.
+ * The button sits outside the `<label>`, so the label still names the control.
+ */
+export function infoField(
+  label: string,
+  control: HTMLSelectElement | HTMLInputElement,
+  ...info: (Node | string)[]
+): HTMLDivElement {
+  const id = `field-${++infoFields}`;
+  control.id = id;
+  const panel = h(
+    "div",
+    { className: "info", id: `${id}-info`, hidden: true },
+    ...info,
+  );
+  const button = h("button", { type: "button", className: "info-toggle" }, "i");
+  button.setAttribute("aria-label", `About ${label}`);
+  button.setAttribute("aria-controls", panel.id);
+  button.setAttribute("aria-expanded", "false");
+  const show = (open: boolean): void => {
+    panel.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+  };
+  button.addEventListener("click", () =>
+    show(button.getAttribute("aria-expanded") !== "true"),
+  );
+  const out = h(
+    "div",
+    { className: "field" },
+    h(
+      "div",
+      { className: "field-head" },
+      h("label", { htmlFor: id }, label),
+      button,
+    ),
+    control,
+    panel,
+  );
+  out.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || panel.hidden) return;
+    show(false);
+    button.focus();
+  });
+  return out;
+}
+
 export function mount(host: Element, svg: El): void {
   host.innerHTML = serialize(svg);
 }

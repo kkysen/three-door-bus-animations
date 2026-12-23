@@ -736,6 +736,7 @@
       .savings .choices {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+        align-items: start;
         gap: 12px 20px;
         margin: 12px 0;
       }
@@ -1161,7 +1162,7 @@
             <li>
               <strong>Each result is a range</strong> because riders use the
               doors differently at different stops. With our choices, it runs
-              from Split on/off to Same on/off.
+              from Different on/off to Same on/off.
             </li>
             <li>
               <strong>Boardings and hours</strong> are for New York City
@@ -1277,11 +1278,12 @@
             takes.
           </li>
           <li>
-            <strong>Busiest channel:</strong> with Off-board or All-door
-            boarding, some doors get more riders than others.
+            <strong>Busiest door:</strong> with Off-board or All-door boarding,
+            some doors get more riders than others.
             <strong>Same on/off</strong> means the same door is busiest for
-            getting off and for getting on. <strong>Split on/off</strong> means
-            one door is busiest for getting off and another for getting on.
+            getting off and for getting on.
+            <strong>Different on/off</strong> means one door is busiest for
+            getting off and another for getting on.
           </li>
           <li>
             <strong>Doors:</strong> the kind of doors on the bus, meaning how
@@ -1441,13 +1443,13 @@
           <p>
             With Same on/off, the busiest door is the rear door on the Xcelsior
             and the middle door on the Urbino. The TCQSM says using one door for
-            both "produces a conservative result" (p. 6-78). With Split on/off,
-            the Xcelsior's rear door is busiest for getting off and its front
-            door for getting on, because we assume riders keep to their right.
-            On the Urbino, we chose the middle door for getting off and the
-            front door for getting on. On the articulated buses, we chose the
-            second door for both with Same on/off, and the second door for
-            getting off and the front door for getting on with Split on/off.
+            both "produces a conservative result" (p. 6-78). With Different
+            on/off, the Xcelsior's rear door is busiest for getting off and its
+            front door for getting on, because we assume riders keep to their
+            right. On the Urbino, we chose the middle door for getting off and
+            the front door for getting on. On the articulated buses, we chose
+            the second door for both with Same on/off, and the second door for
+            getting off and the front door for getting on with Different on/off.
           </p>
           <p>For example, with 20 riders getting off and 20 getting on:</p>
           <table>
@@ -1455,7 +1457,7 @@
               <tr>
                 <th>Door (off / on)</th>
                 <th>Same on/off</th>
-                <th>Split on/off</th>
+                <th>Different on/off</th>
               </tr>
             </thead>
             <tbody>
@@ -1744,9 +1746,9 @@
               The TCQSM doesn't describe a card reader at each door.
             </li>
             <li>
-              We chose which doors are busiest with Split on/off, including the
-              idea that riders keep to their right. We also chose which doors
-              are busiest on the articulated buses.
+              We chose which doors are busiest with Different on/off, including
+              the idea that riders keep to their right. We also chose which
+              doors are busiest on the articulated buses.
             </li>
             <li>
               The TCQSM's busiest channel shares stop at 6 channels, where the

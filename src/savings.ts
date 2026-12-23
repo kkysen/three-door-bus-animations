@@ -170,7 +170,7 @@ export const HOUR_VALUE = 39;
 
 /**
  * How riders use the stops:
- * - `range`: as the page's buses do, from each one's Split on/off to its Same on/off;
+ * - `range`: as the page's buses do, from each one's Different on/off to its Same on/off;
  * - `own`: as each of the page's buses is set to;
  * - `report`: as in the report, from "same stops", where half the channels board while the other half empty,
  *   to "separate stops", where riders get on at some stops and off at others.

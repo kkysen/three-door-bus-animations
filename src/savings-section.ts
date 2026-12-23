@@ -1,6 +1,6 @@
 // The page's savings section: a headline, the year, each step of the calculation, and the choices behind it.
 
-import { h } from "./dom.ts";
+import { h, infoField } from "./dom.ts";
 import {
   boardingsPerBusHour,
   type Choices,
@@ -219,9 +219,9 @@ export function savingsSection(
 
   const year = select(YEARS.map((y) => [String(y), String(y)]));
   const STOPS: [Stops, string][] = [
-    ["range", "From Split on/off to Same on/off"],
+    ["range", "From Different on/off to Same on/off"],
     ["own", "As each bus is set above"],
-    ["report", "Report's: on and off at the same stops, to separate stops"],
+    ["report", "Report's: same stops to separate stops"],
   ];
   const stops = select(STOPS);
   const slowdown = select([
@@ -247,8 +247,6 @@ export function savingsSection(
     step: "1",
     inputMode: "numeric",
   });
-  const field = (label: string, control: HTMLElement): HTMLElement =>
-    h("label", { className: "field" }, h("span", {}, label), control);
   const preset = (label: string, to: Choices): HTMLButtonElement => {
     const button = h(
       "button",
@@ -277,12 +275,70 @@ export function savingsSection(
     h(
       "div",
       { className: "choices" },
-      field("How riders use the doors", stops),
-      field("Fares", fares),
-      field("20% slowdown", slowdown),
-      field("Standard buses' share", split),
-      field("Today's articulated buses", novas),
-      field("Value of an hour, $", value),
+      infoField(
+        "How riders use the doors",
+        stops,
+        h(
+          "p",
+          {},
+          "Riders use the doors differently at different stops, so we give a range: from each bus's time with Different on/off to its time with Same on/off.",
+        ),
+        h(
+          "p",
+          {},
+          "The report's range goes from stops where some riders get on while others get off, each through their own channels, to separate stops, where riders get on at some and off at others.",
+        ),
+      ),
+      infoField(
+        "Fares",
+        fares,
+        h(
+          "p",
+          {},
+          "We use the fares each bus is set to. The report gives a range, from everyone paying before they board to everyone tapping on the bus.",
+        ),
+      ),
+      infoField(
+        "20% slowdown",
+        slowdown,
+        h(
+          "p",
+          {},
+          "Riders take 20% longer when people go both ways through a door. We add that only when riders pass each other. The report adds it at every stop where riders get both on and off.",
+        ),
+        h(
+          "p",
+          {},
+          "You can change this only with the report's choice for how riders use the doors.",
+        ),
+      ),
+      infoField(
+        "Standard buses' share",
+        split,
+        h(
+          "p",
+          {},
+          "How much of the savings from replacing every bus would come from the standard ones. Articulated buses give the rest. We count the miles each size runs and how many riders it holds. The report counts buses.",
+        ),
+      ),
+      infoField(
+        "Today's articulated buses",
+        novas,
+        h(
+          "p",
+          {},
+          "Many of New York's articulated buses are Novas. We count their front door as wide enough for two riders at once. The report counts one rider at a time at every door.",
+        ),
+      ),
+      infoField(
+        "Value of an hour, $",
+        value,
+        h(
+          "p",
+          {},
+          "What an hour of a rider's time is worth. We start from the MTA's $15 in 2000 and raise it in line with US GDP per person, to $39 in 2026.",
+        ),
+      ),
     ),
     h(
       "div",
